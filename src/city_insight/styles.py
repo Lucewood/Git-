@@ -587,6 +587,403 @@ CUSTOM_CSS = """
         100% { opacity: 0; transform: translate3d(520%, 0, 0) rotate(10deg); }
     }
 
+    /* =====================================================================
+       5.1 一级模块分界线：六种图案语言的「章节翻页」仪式
+       ===================================================================== */
+    /* 结构：pattern（横向渐隐的底纹） + rail ×2（双轨渐变线） + core（玻璃徽章）。
+       分界线与 module_header 位于同一段 markdown 中，因此可以用相邻选择器
+       收紧标题上边距，让「分界 → 标题」在视觉上成为一个整体。 */
+    .module-divider {
+        --divider-line-a: rgba(96, 146, 255, 0.88);
+        --divider-line-b: rgba(63, 208, 189, 0.82);
+        --divider-glow: rgba(96, 146, 255, 0.42);
+        --divider-pattern-opacity: 0.58;
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 86px;
+        margin: 2.7rem 0 0;
+        isolation: isolate;
+        pointer-events: none;
+    }
+    .module-divider + .module-header { margin-top: 0.85rem; }
+    .module-divider + .footer { margin-top: 1rem; }
+    /* 图案层：左右两端渐隐，避免长页面边缘出现生硬截断；只做装饰 */
+    .divider-pattern {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        opacity: var(--divider-pattern-opacity);
+        -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 15%, #000 85%, transparent 100%);
+        mask-image: linear-gradient(90deg, transparent 0%, #000 15%, #000 85%, transparent 100%);
+        pointer-events: none;
+    }
+    /* 双轨：2px 主线 + 上方 1px 副线，像一段被轻轻拉直的丝带 */
+    .divider-rail {
+        position: relative;
+        flex: 1 1 auto;
+        height: 2px;
+        border-radius: 999px;
+        overflow: hidden;
+        opacity: 0.92;
+    }
+    .divider-rail-left {
+        margin-right: 0.95rem;
+        background: linear-gradient(90deg,
+            rgba(255, 255, 255, 0) 0%,
+            rgba(255, 255, 255, 0.66) 11%,
+            var(--divider-line-a) 58%,
+            var(--divider-line-b) 100%);
+        box-shadow: -10px 0 22px -12px var(--divider-glow);
+    }
+    .divider-rail-right {
+        margin-left: 0.95rem;
+        background: linear-gradient(270deg,
+            rgba(255, 255, 255, 0) 0%,
+            rgba(255, 255, 255, 0.66) 11%,
+            var(--divider-line-a) 58%,
+            var(--divider-line-b) 100%);
+        box-shadow: 10px 0 22px -12px var(--divider-glow);
+    }
+    .divider-rail::before {
+        content: "";
+        position: absolute;
+        left: 7%;
+        right: 7%;
+        top: -6px;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.9), transparent);
+        opacity: 0.5;
+    }
+    .divider-rail-left::before { transform: scaleX(-1); }
+    /* 极慢的流光：左右错峰掠过，让丝带保持呼吸感 */
+    .divider-rail::after {
+        content: "";
+        position: absolute;
+        top: -2px;
+        bottom: -2px;
+        left: 0;
+        width: 20%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95), transparent);
+        opacity: 0;
+        transform: translateX(-130%);
+        animation: dividerSpark 10s var(--ease-soft) infinite;
+    }
+    .divider-rail-right::after { animation-delay: 5s; }
+    @keyframes dividerSpark {
+        0% { transform: translateX(-130%); opacity: 0; }
+        10% { opacity: 0.9; }
+        52% { opacity: 0.9; }
+        72%, 100% { transform: translateX(560%); opacity: 0; }
+    }
+    /* 中心徽章：浅玻璃圆盘 + 缓慢旋转的锥形光环 + 内部宝石 */
+    .divider-core {
+        position: relative;
+        flex: 0 0 auto;
+        display: grid;
+        place-items: center;
+        width: 56px;
+        height: 56px;
+        margin: 0 0.3rem;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.92);
+        background:
+            radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.44) 46%, rgba(255, 255, 255, 0.72) 100%),
+            linear-gradient(150deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.56));
+        box-shadow:
+            0 18px 38px -26px rgba(20, 33, 78, 0.55),
+            inset 0 1px 0 rgba(255, 255, 255, 1),
+            inset 0 -14px 24px -18px rgba(82, 104, 158, 0.32);
+        backdrop-filter: blur(16px) saturate(170%);
+        z-index: 2;
+    }
+    .divider-core::before {
+        content: "";
+        position: absolute;
+        inset: -9px;
+        border-radius: inherit;
+        background: conic-gradient(
+            from 0deg,
+            transparent 0 6%,
+            var(--divider-line-a) 18%,
+            transparent 34%,
+            var(--divider-line-b) 58%,
+            transparent 74%,
+            var(--divider-line-a) 92%,
+            transparent 100%);
+        opacity: 0.72;
+        -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.6px));
+        mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.6px));
+        animation: dividerOrbit 13s linear infinite;
+    }
+    .divider-core::after {
+        content: "";
+        position: absolute;
+        inset: -24px;
+        border-radius: 50%;
+        background: radial-gradient(circle, var(--divider-glow), transparent 68%);
+        opacity: 0.55;
+        filter: blur(5px);
+        z-index: -1;
+    }
+    .divider-gem {
+        position: relative;
+        width: 18px;
+        height: 18px;
+        border-radius: 3px;
+        transform: rotate(45deg);
+        background: linear-gradient(135deg, #ffffff 0%, var(--divider-line-a) 38%, var(--divider-line-b) 100%);
+        box-shadow:
+            inset 0 1px 0 rgba(255, 255, 255, 0.96),
+            0 6px 16px -7px var(--divider-glow);
+        animation: dividerGemSpin 26s linear infinite;
+        z-index: 1;
+    }
+    .divider-gem::after {
+        content: "";
+        position: absolute;
+        inset: 5px;
+        border-radius: 1px;
+        background: rgba(255, 255, 255, 0.94);
+    }
+    @keyframes dividerOrbit { to { transform: rotate(360deg); } }
+    @keyframes dividerGemSpin {
+        from { transform: rotate(45deg); }
+        to { transform: rotate(405deg); }
+    }
+    /* 小屏：缩小徽章与间距，保留分界节奏但不过度占用垂直空间 */
+    @media (max-width: 900px) {
+        .module-divider { height: 68px; margin-top: 2rem; }
+        .divider-core { width: 46px; height: 46px; }
+        .divider-core::before { inset: -6px; }
+        .divider-core::after { inset: -18px; }
+        .divider-gem { width: 15px; height: 15px; }
+        .divider-gem::after { inset: 4px; }
+        .divider-rail-left { margin-right: 0.6rem; }
+        .divider-rail-right { margin-left: 0.6rem; }
+    }
+
+    /* 图案一：aurora · 极光星尘（蓝紫 → 薄荷，用于城市洞察前） */
+    .divider-aurora {
+        --divider-line-a: rgba(96, 146, 255, 0.9);
+        --divider-line-b: rgba(63, 208, 189, 0.82);
+        --divider-glow: rgba(96, 146, 255, 0.45);
+        --divider-pattern-opacity: 0.62;
+    }
+    .divider-aurora .divider-pattern {
+        background-image:
+            linear-gradient(90deg, transparent 0%, rgba(96, 146, 255, 0.16) 24%, rgba(63, 208, 189, 0.14) 52%, rgba(255, 158, 196, 0.12) 76%, transparent 100%),
+            radial-gradient(circle at 12% 32%, rgba(255, 255, 255, 0.96) 0 1.7px, transparent 2.5px),
+            radial-gradient(circle at 31% 68%, rgba(96, 146, 255, 0.72) 0 1.3px, transparent 2.1px),
+            radial-gradient(circle at 50% 24%, rgba(63, 208, 189, 0.7) 0 1.2px, transparent 2px),
+            radial-gradient(circle at 70% 64%, rgba(139, 124, 246, 0.72) 0 1.6px, transparent 2.4px),
+            radial-gradient(circle at 89% 36%, rgba(255, 158, 196, 0.72) 0 1.2px, transparent 2px);
+        background-repeat: no-repeat, repeat-x, repeat-x, repeat-x, repeat-x, repeat-x;
+        background-size: 100% 100%, 220px 100%, 270px 100%, 240px 100%, 300px 100%, 330px 100%;
+        animation: dividerAurora 18s ease-in-out infinite alternate;
+    }
+    @keyframes dividerAurora {
+        0% { background-position: 0 0, 0 0, 42px 0, 84px 0, 126px 0, 168px 0; }
+        100% { background-position: 0 0, 34px 0, 8px 0, 118px 0, 86px 0, 202px 0; }
+    }
+
+    /* 图案二：ripple · 同心涟漪（薄荷青，呼应城市洞察的湖面感） */
+    .divider-ripple {
+        --divider-line-a: rgba(35, 190, 152, 0.9);
+        --divider-line-b: rgba(64, 206, 190, 0.8);
+        --divider-glow: rgba(35, 190, 152, 0.42);
+        --divider-pattern-opacity: 0.5;
+    }
+    .divider-ripple .divider-pattern {
+        background-image:
+            repeating-radial-gradient(ellipse 132px 30px at 50% 54%,
+                transparent 0 10px,
+                rgba(23, 184, 146, 0.32) 11px 12px,
+                transparent 13px 22px),
+            repeating-radial-gradient(ellipse 132px 30px at 50% 54%,
+                transparent 0 18px,
+                rgba(255, 255, 255, 0.62) 19px 20px,
+                transparent 21px 30px);
+        background-size: 264px 100%, 264px 100%;
+        background-repeat: repeat-x;
+        background-position: center center;
+        animation: dividerRippleBand 8s ease-in-out infinite;
+    }
+    @keyframes dividerRippleBand {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-3px); }
+    }
+    .divider-ripple .divider-gem {
+        border-radius: 50%;
+        transform: none;
+        background: radial-gradient(circle at 34% 28%, #ffffff 0%, var(--divider-line-a) 52%, var(--divider-line-b) 100%);
+        animation: dividerPearl 5.4s ease-in-out infinite;
+    }
+    .divider-ripple .divider-gem::after {
+        inset: 5px;
+        border-radius: 50%;
+        background: transparent;
+        border: 1px solid rgba(255, 255, 255, 0.9);
+    }
+    @keyframes dividerPearl {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.12); }
+    }
+
+    /* 图案三：lattice · 菱格织纹（紫罗兰，营造“结构 / 模型”的秩序感） */
+    .divider-lattice {
+        --divider-line-a: rgba(139, 108, 240, 0.9);
+        --divider-line-b: rgba(104, 126, 255, 0.8);
+        --divider-glow: rgba(139, 108, 240, 0.42);
+        --divider-pattern-opacity: 0.64;
+    }
+    .divider-lattice .divider-pattern {
+        background-image:
+            repeating-linear-gradient(45deg,
+                transparent 0 9px,
+                rgba(111, 75, 216, 0.32) 9px 10.4px,
+                transparent 10.4px 18px),
+            repeating-linear-gradient(-45deg,
+                transparent 0 9px,
+                rgba(111, 75, 216, 0.25) 9px 10.4px,
+                transparent 10.4px 18px),
+            radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.95) 0 1.1px, transparent 1.8px);
+        background-size: auto, auto, 18px 18px;
+        background-position: 0 0, 0 0, 9px 9px;
+        animation: dividerLattice 16s linear infinite;
+    }
+    @keyframes dividerLattice {
+        to { background-position: 18px 0, -18px 0, 27px 9px; }
+    }
+
+    /* 图案四：constellation · 星图（玫瑰金，星点缓慢闪烁） */
+    .divider-constellation {
+        --divider-line-a: rgba(238, 108, 148, 0.9);
+        --divider-line-b: rgba(255, 158, 196, 0.8);
+        --divider-glow: rgba(238, 108, 148, 0.42);
+        --divider-pattern-opacity: 0.6;
+    }
+    .divider-constellation .divider-pattern {
+        background-image:
+            radial-gradient(circle at 8% 34%, rgba(255, 255, 255, 0.96) 0 2.1px, transparent 2.9px),
+            radial-gradient(circle at 17% 66%, rgba(238, 90, 136, 0.55) 0 1.4px, transparent 2.2px),
+            radial-gradient(circle at 27% 24%, rgba(255, 255, 255, 0.86) 0 1.2px, transparent 2px),
+            radial-gradient(circle at 38% 76%, rgba(238, 90, 136, 0.42) 0 1.7px, transparent 2.5px),
+            radial-gradient(circle at 53% 18%, rgba(255, 255, 255, 0.9) 0 1.4px, transparent 2.2px),
+            radial-gradient(circle at 66% 70%, rgba(238, 90, 136, 0.5) 0 1.5px, transparent 2.3px),
+            radial-gradient(circle at 79% 30%, rgba(255, 255, 255, 0.88) 0 1.2px, transparent 2px),
+            radial-gradient(circle at 91% 58%, rgba(238, 90, 136, 0.46) 0 1.9px, transparent 2.7px);
+        background-size: 240px 100%, 260px 100%, 220px 100%, 300px 100%, 280px 100%, 310px 100%, 250px 100%, 330px 100%;
+        background-repeat: repeat-x;
+        animation: dividerTwinkle 9s ease-in-out infinite alternate;
+    }
+    @keyframes dividerTwinkle {
+        from { filter: brightness(0.9); }
+        to { filter: brightness(1.3); }
+    }
+    .divider-constellation .divider-gem {
+        width: 20px;
+        height: 20px;
+        border-radius: 0;
+        transform: none;
+        clip-path: polygon(50% 0%, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0% 50%, 39% 39%);
+        animation: dividerStar 7s ease-in-out infinite;
+    }
+    .divider-constellation .divider-gem::after { content: none; }
+    @keyframes dividerStar {
+        0%, 100% { transform: rotate(0deg) scale(1); }
+        50% { transform: rotate(45deg) scale(1.12); }
+    }
+
+    /* 图案五：arch · 拱廊（湖蓝，像城市天际线里连续的拱券） */
+    .divider-arch {
+        --divider-line-a: rgba(24, 152, 214, 0.9);
+        --divider-line-b: rgba(46, 198, 182, 0.8);
+        --divider-glow: rgba(24, 152, 214, 0.42);
+        --divider-pattern-opacity: 0.52;
+    }
+    .divider-arch .divider-pattern {
+        background-image: radial-gradient(circle at 50% 100%,
+            transparent 0 11px,
+            rgba(10, 134, 184, 0.32) 12px 13px,
+            transparent 14px 19px,
+            rgba(255, 255, 255, 0.62) 20px 21px,
+            transparent 22px 27px,
+            rgba(46, 198, 182, 0.3) 28px 29px,
+            transparent 30px);
+        background-size: 60px 100%;
+        background-repeat: repeat-x;
+        background-position: center bottom;
+        animation: dividerArchSway 12s ease-in-out infinite alternate;
+    }
+    @keyframes dividerArchSway {
+        from { background-position: 0 bottom; }
+        to { background-position: 30px bottom; }
+    }
+    .divider-arch .divider-gem {
+        width: 20px;
+        height: 20px;
+        border-radius: 50% 50% 4px 4px;
+        transform: none;
+        animation: dividerArchPulse 5.6s ease-in-out infinite;
+    }
+    .divider-arch .divider-gem::after {
+        inset: 5px;
+        border-radius: 50% 50% 2px 2px;
+    }
+    @keyframes dividerArchPulse {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-1.5px); }
+    }
+
+    /* 图案六：orbit · 行星轨道（暮色砂，用于页脚收束） */
+    .divider-orbit {
+        --divider-line-a: rgba(107, 90, 62, 0.82);
+        --divider-line-b: rgba(86, 124, 164, 0.8);
+        --divider-glow: rgba(107, 90, 62, 0.36);
+        --divider-pattern-opacity: 0.52;
+    }
+    .divider-orbit .divider-pattern {
+        background-image:
+            repeating-radial-gradient(circle at 50% 50%,
+                transparent 0 16px,
+                rgba(107, 90, 62, 0.26) 17px 18px,
+                transparent 19px 29px),
+            radial-gradient(circle at 13% 50%, rgba(255, 255, 255, 0.9) 0 1.6px, transparent 2.4px),
+            radial-gradient(circle at 87% 50%, rgba(255, 255, 255, 0.9) 0 1.6px, transparent 2.4px);
+        background-size: 100% 100%, 100% 100%, 100% 100%;
+        background-repeat: no-repeat;
+        animation: dividerHalo 10s ease-in-out infinite alternate;
+    }
+    @keyframes dividerHalo {
+        from { opacity: 0.4; }
+        to { opacity: 0.68; }
+    }
+    .divider-orbit .divider-gem {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        transform: none;
+        background: transparent;
+        border: 2.5px solid var(--divider-line-a);
+        box-shadow:
+            inset 0 0 0 2px rgba(255, 255, 255, 0.7),
+            0 0 10px var(--divider-glow);
+        animation: dividerRingPulse 5s ease-in-out infinite;
+    }
+    .divider-orbit .divider-gem::after {
+        inset: 4px;
+        border-radius: 50%;
+        background: var(--divider-line-b);
+    }
+    @keyframes dividerRingPulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.1); }
+    }
+
     /* 顶部滚动进度条（滚动驱动动画；不支持的浏览器保持不可见） */
     .scroll-progress {
         position: fixed;

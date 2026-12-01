@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from html import escape
 
 import numpy as np
 import pandas as pd
@@ -86,9 +87,64 @@ SIDEBAR_NAV_MODULES: tuple[NavModule, ...] = (
 )
 
 
+# 一级模块分界线图案：每个模块使用一种独立的图案语言，在长页面上形成
+# 「章节翻页」的仪式感。新增图案时需同步 styles.CUSTOM_CSS 中的
+# .divider-<variant> 规则，并补充到 DIVIDER_VARIANTS 白名单。
+DIVIDER_VARIANTS: frozenset[str] = frozenset(
+    {"aurora", "ripple", "lattice", "constellation", "arch", "orbit"}
+)
+DEFAULT_DIVIDER_VARIANT = "aurora"
+# 模块序号 → 分界线图案（缺省时由 module_header 自动取用）
+MODULE_DIVIDER_VARIANTS: dict[str, str] = {
+    "02": "aurora",         # 城市洞察：极光星尘
+    "03": "ripple",         # 城市排行：同心涟漪
+    "04": "lattice",        # 房价预测：菱格织纹
+    "05": "constellation",  # 决策建议：星图
+    "06": "arch",           # 地图与数据：拱廊
+}
+
+
 def _tone_class(tone: str | None) -> str:
     """返回玻璃色 CSS 类（未知 tone 静默忽略，避免拼写错误破坏样式）。"""
     return f" tone-{tone}" if tone in GLASS_TONES else ""
+
+
+def _divider_variant(variant: str | None) -> str:
+    """规范化分界线图案名；未知图案回退默认值，避免拼写错误导致无样式。"""
+    return variant if variant in DIVIDER_VARIANTS else DEFAULT_DIVIDER_VARIANT
+
+
+def _module_divider_html(variant: str | None, label: str) -> str:
+    """构造模块分界线的装饰性 HTML（纯 CSS 图案，无外部资源）。
+
+    结构：横向渐隐的图案底纹 + 左右双轨渐变线 + 中心玻璃徽章。
+    纹理由 styles.CUSTOM_CSS 的 .divider-<variant> 提供；容器仅承载
+    语义与布局，不参与交互（pointer-events: none）。
+    """
+    variant = _divider_variant(variant)
+    return (
+        f'<div class="module-divider divider-{variant}" role="separator" '
+        f'aria-label="{escape(label, quote=True)}" data-divider="{variant}">'
+        '<span class="divider-pattern" aria-hidden="true"></span>'
+        '<span class="divider-rail divider-rail-left" aria-hidden="true"></span>'
+        '<span class="divider-core" aria-hidden="true">'
+        '<span class="divider-gem"></span></span>'
+        '<span class="divider-rail divider-rail-right" aria-hidden="true"></span>'
+        "</div>"
+    )
+
+
+def module_divider(
+    variant: str = DEFAULT_DIVIDER_VARIANT, label: str = "模块分界线"
+) -> None:
+    """渲染一条独立的一级模块分界线（图案可选，默认极光星尘）。
+
+    通常由 ``module_header`` 自动渲染；此函数用于页脚等没有模块标题、
+    但仍需要章节收束感的位置。
+    """
+    st.markdown(
+        _module_divider_html(variant, label), unsafe_allow_html=True
+    )
 
 
 def metric_card(
@@ -130,21 +186,35 @@ def section_title(text: str, anchor: str | None = None) -> None:
     )
 
 
-def module_header(step: str, title: str, desc: str, anchor: str) -> None:
-    """渲染一级功能模块标题（编号 + 标题 + 一句话说明）。
+def module_header(
+    step: str,
+    title: str,
+    desc: str,
+    anchor: str,
+    divider: str | None = None,
+) -> None:
+    """渲染一级功能模块标题（编号 + 标题 + 一句话说明 + 分界线）。
 
     Args:
         step: 两位模块序号（如 ``"02"``），帮助用户建立页面顺序感。
         title: 模块标题（含 emoji）。
         desc: 一句话说明该模块能回答什么问题。
         anchor: 模块锚点 ID，与 ``SIDEBAR_NAV_MODULES`` 的一级入口对应。
+        divider: 分界线图案名（见 ``DIVIDER_VARIANTS``）；缺省按 ``step``
+            自动匹配 ``MODULE_DIVIDER_VARIANTS``，未知图案回退极光星尘。
 
     说明：锚点同样使用独立空 div（原因见 ``section_title``），保证侧边栏
-    模块按钮点击后能准确定位，且标题不会被顶部工具栏遮住。
+    模块按钮点击后能准确定位，且标题不会被顶部工具栏遮住。分界线与标题
+    写在同一次 markdown 调用里：两者相邻，CSS 可以直接收紧标题上边距，
+    避免 Streamlit 元素间距把「分界 → 标题」拉散。
     """
+    variant = divider or MODULE_DIVIDER_VARIANTS.get(
+        step, DEFAULT_DIVIDER_VARIANT
+    )
     st.markdown(
         f'<div id="{anchor}" class="module-anchor" aria-hidden="true"></div>'
-        f'<div class="module-header">'
+        + _module_divider_html(variant, f"模块 {step} {title} 分界线")
+        + '<div class="module-header">'
         f'<span class="module-step" aria-hidden="true">{step}</span>'
         f'<div class="module-heading">'
         f'<h2 class="module-title">{title}</h2>'
@@ -408,10 +478,15 @@ def fmt_table(
 
 
 def render_footer() -> None:
-    """渲染页脚。"""
-    st.markdown("---")
+    """渲染页脚。
+
+    页脚不再使用原生 ``st.markdown("---")``：装饰性的「轨道」分界线与
+    页脚玻璃面板写在同一段 markdown 中，CSS 才能把两者的间距收成一个
+    整体，收束整页的阅读节奏。
+    """
     st.markdown(
-        f"""
+        _module_divider_html("orbit", "页面结束")
+        + f"""
         <div class="footer">
             <p>📊 中国城市生活成本与幸福感分析可视化 | 覆盖全国 248 个城市 · 数据参考年份 {DATA_REF_YEAR}</p>
             <p>💡 可负担指数 = 年收入 ÷ 房价（元/㎡），数值越高代表住房压力越小；综合宜居分为加权标准化评分</p>

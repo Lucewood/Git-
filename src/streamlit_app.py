@@ -1180,6 +1180,7 @@ def render_forecast(
         "📉 房价趋势预测",
         "历史走势、机器学习递归外推与 walk-forward 外样本回测",
         anchor="sec-forecast",
+        divider="lattice",
     )
 
     with st.expander("📖 预测方法论与数据口径说明", expanded=False):
@@ -2752,10 +2753,13 @@ with c5:
 province_map = df.set_index("city")["province"].to_dict()
 
 # 模块 02：城市洞察
+# 模块分界线：每个一级模块使用一种独立图案（见 widgets.DIVIDER_VARIANTS），
+# 由 module_header 渲染在标题上方；图案语言不同，但线宽、徽章与流光一致。
 widgets.module_header(
     "02", "📈 城市洞察",
     "指标之间的关联关系，以及多城市对比与单城市画像",
     anchor="sec-insight",
+    divider="aurora",
 )
 render_association(filtered_df, main_color)
 render_city_comparison(filtered_df, main_color, province_map, stats)
@@ -2765,6 +2769,7 @@ widgets.module_header(
     "03", "🏆 城市排行",
     "幸福度、住房可负担性、TOP 20 明细与异常值一览",
     anchor="sec-ranking",
+    divider="ripple",
 )
 render_happiness_ranking(filtered_df, main_color)
 render_affordability(filtered_df, main_color)
@@ -2779,6 +2784,7 @@ widgets.module_header(
     "05", "🧭 决策建议",
     "结合生活成本与产业数据，给出可解释的 AI 解读与就业推荐",
     anchor="sec-advice",
+    divider="constellation",
 )
 render_ai_advisor(df, industry_df, province_map)
 render_career_guidance(filtered_df, industry_df, main_color, province_map)
@@ -2788,6 +2794,7 @@ widgets.module_header(
     "06", "🗺️ 地图与数据",
     "省份聚合、地理分布地图与完整数据导出",
     anchor="sec-geo",
+    divider="arch",
 )
 province_agg = render_province_aggregate(filtered_df, main_color)
 if show_maps:
