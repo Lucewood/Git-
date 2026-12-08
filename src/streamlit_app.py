@@ -241,7 +241,7 @@ def render_fig(fig: plt.Figure | None) -> None:
         st.pyplot(fig, dpi=_display_dpi(fig))
     except Exception:  # noqa: BLE001 - 图表属展示层，失败降级即可
         logger.exception("图表渲染失败，已跳过该图。")
-        st.caption("⚠️ 该图表渲染失败，已跳过（详细原因见运行日志）。")
+        st.caption("该图表暂时无法显示。")
     finally:
         plt.close(fig)
 
@@ -367,9 +367,7 @@ def render_map(file_name: str, fallback_msg: str, height: int | None = None) -> 
             st.iframe(html, height=height)
     except Exception as exc:  # noqa: BLE001 - 组件失败不应中断页面
         logger.warning("地图组件渲染失败（%s），已降级为链接提示。", exc)
-        st.warning(
-            f"{fallback_msg}（组件渲染失败，可直接打开 notebooks/ 下对应文件查看）"
-        )
+        st.warning(fallback_msg)
     finally:
         # 写入 / 替换被中断时清理半截临时文件，避免在系统临时目录留下垃圾
         if tmp_partial is not None:
@@ -402,7 +400,7 @@ def render_quality_report(q: dict, metadata: dict) -> None:
         if metadata:
             st.json(metadata)
         else:
-            st.info("未找到 data/metadata.json。")
+            st.info("暂无数据字典。")
 
     with st.expander("🔬 数据完整性明细", expanded=False):
         if missing_values:
@@ -411,7 +409,7 @@ def render_quality_report(q: dict, metadata: dict) -> None:
             )
             st.dataframe(missing_df, hide_index=True, width="stretch")
         else:
-            st.caption("未记录字段级缺失信息。")
+            st.caption("暂无字段级缺失信息。")
 
         if num_summary:
             summary_rows = []
@@ -423,7 +421,7 @@ def render_quality_report(q: dict, metadata: dict) -> None:
                 pd.DataFrame(summary_rows), hide_index=True, width="stretch"
             )
         else:
-            st.caption("未记录数值型指标描述统计。")
+            st.caption("暂无描述统计。")
 
     src_counts = q.get("source_city_counts", {})
     if src_counts:
@@ -432,7 +430,6 @@ def render_quality_report(q: dict, metadata: dict) -> None:
             [{"数据文件": k, "城市数": v} for k, v in src_counts.items()]
         )
         st.dataframe(cov_df, hide_index=True, width="stretch")
-    st.caption(f"数据参考年份：{DATA_REF_YEAR} · 数据版本：v{APP_VERSION}")
 
 
 @st.cache_resource(show_spinner=False)
@@ -800,27 +797,15 @@ AI_LAST_KEY = "ai_advisor_last"
 AI_CACHE_KEY = "ai_advisor_cache"
 
 def _render_ai_status(creds: api_config.ApiCredentials) -> None:
-    """渲染密钥状态（只展示脱敏密钥，绝不回显完整 key）。"""
+    """AI 可用时不显示额外状态，不可用时给出简短提示。"""
     if creds.usable:
-        st.markdown(
-            f"🔐 **{creds.label}** · 密钥来源：{creds.source_label} · "
-            f"密钥：`{creds.masked_key}` · "
-            f"模型：`{creds.model or ai_advisor.CHAT_MODEL}` · "
-            f"超时：{creds.timeout:.0f}s"
-        )
         return
 
     if creds.configured and not creds.enabled:
-        st.warning(
-            "已读取到 DeepSeek 密钥，但配置中 `enabled = false` 已关闭调用；"
-            "将其改为 `true` 后重启应用即可启用。"
-        )
+        st.warning("AI 顾问功能当前未启用，其余分析功能不受影响。")
         return
 
-    st.warning(
-        "未检测到可用的 DeepSeek API 密钥（未配置），AI 顾问功能暂不可用；"
-        "其余分析功能不受影响。"
-    )
+    st.warning("AI 顾问功能暂不可用（未配置 API 密钥），其余分析功能不受影响。")
     with st.expander("🔧 如何配置 DeepSeek API 密钥（Streamlit secrets）", expanded=False):
         st.markdown(api_config.api_setup_hint("deepseek"))
 
@@ -832,7 +817,6 @@ def _render_ai_facts(context: ai_advisor.CityContext) -> None:
     pcts = facts.get("percentiles") or {}
     national = facts.get("national") or {}
     housing = facts.get("housing") or {}
-    monthly_income = facts.get("monthly_income")
     city = context.city
     province = context.province
 
@@ -877,7 +861,7 @@ def _render_ai_facts(context: ai_advisor.CityContext) -> None:
             sub=f"30年/3.1% · {ratio_text}",
         )
 
-    with st.expander("📊 本地数据事实（AI 仅基于这些数据推理）", expanded=False):
+    with st.expander("📊 本地数据事实", expanded=False):
         rows = [
             ("幸福度（0-100）", _num_text(metrics.get("happiness"), "{:.1f}"),
              _num_text(national.get("happiness"), "{:.1f}"),
@@ -903,17 +887,11 @@ def _render_ai_facts(context: ai_advisor.CityContext) -> None:
             hide_index=True,
             width="stretch",
         )
-        st.caption(
-            f"数据参考年份 {facts.get('data_year', DATA_REF_YEAR)}；"
-            "住房月供为「90㎡、首付30%、30年、年利率3.1%」的情景估算，"
-            "不是该城市真实成交或租金数据。"
-        )
-        if monthly_income:
-            st.caption(f"收入基准：月收入 ¥{float(monthly_income):,.0f}（{facts.get('income_basis', '—')}）。")
+        st.caption("月供按 90㎡、首付 30%、30 年、年利率 3.1% 估算。")
 
     alternatives = facts.get("alternatives") or []
     if alternatives:
-        st.markdown("##### 🔀 本地匹配的可替代城市（供参考）")
+        st.markdown("##### 🔀 可替代城市参考")
         alt_rows = [
             {
                 "城市": item.get("city", ""),
@@ -927,7 +905,6 @@ def _render_ai_facts(context: ai_advisor.CityContext) -> None:
             for item in alternatives
         ]
         st.dataframe(pd.DataFrame(alt_rows), hide_index=True, width="stretch")
-        st.caption("替代城市按可负担指数、综合宜居分、幸福度、收入与城市规模加权匹配，不代表迁移建议。")
 
 
 def _render_ai_form(
@@ -960,7 +937,7 @@ def _render_ai_form(
                 value=12000.0,
                 step=500.0,
                 key="ai_income",
-                help="用于计算房价收入比、月供收入比；填 0 表示改用该城市平均年收入。",
+                help="填 0 表示使用该城市平均年收入。",
             )
         with row1[2]:
             household_size = st.number_input(
@@ -988,7 +965,6 @@ def _render_ai_form(
                 value=0.0,
                 step=100.0,
                 key="ai_rent",
-                help="仅用于计算租金占收入比例；不填不影响其它分析。",
             )
         with row2[2]:
             has_car = st.toggle("🚗 有车", value=False, key="ai_car")
@@ -999,7 +975,6 @@ def _render_ai_form(
             default=[ai_advisor.PRIORITY_LOW_COST, "通勤便利"],
             key="ai_priorities",
             placeholder="选择你最看重的生活维度",
-            help="优先级用于本地替代城市匹配与提示词；未覆盖的维度会明确标注为数据未覆盖。",
         )
         free_text = st.text_area(
             "📝 补充要求（可选，最多 200 字）",
@@ -1010,20 +985,12 @@ def _render_ai_form(
             placeholder="例如：希望通勤 30 分钟内、考虑孩子上学、想控制房租在收入 30% 以内……",
         )
         deep_think = st.toggle(
-            "🧠 深度思考（thinking 模式，响应更慢、token 费用更高）",
+            "🧠 深度思考（响应更慢、费用更高）",
             value=False,
             key="ai_deep_think",
             disabled=creds.provider != "deepseek",
-            help=(
-                "默认显式关闭 thinking 以控制成本；需要更长的内部推理时再开启。"
-                "若配置的是旧版 deepseek-chat，会自动使用 deepseek-reasoner。"
-            ),
         )
-        st.caption(
-            "💡 仅在点击下方按钮时调用一次 API；相同输入会复用本次会话结果，"
-            "不会重复计费。密钥只在服务端读取，不会下发到浏览器。"
-            "请求仅包含城市事实与收入/偏好摘要，请勿在补充要求中填写身份证、手机号等敏感信息。"
-        )
+        st.caption("密钥仅在服务端使用；请勿填写身份证、手机号等敏感信息。")
         submitted = st.form_submit_button(
             "✨ 生成生活成本解读与建议",
             type="primary",
@@ -1043,7 +1010,7 @@ def _render_ai_form(
 
 
 def _render_ai_result(result: ai_advisor.AdvisorResult) -> None:
-    """渲染一次 AI 分析结果（本地事实 + 模型文本 + 用量 / 下载）。"""
+    """渲染一次 AI 分析结果（本地事实 + 模型文本 + 下载）。"""
     context = result.context
     if context is not None:
         _render_ai_facts(context)
@@ -1054,20 +1021,6 @@ def _render_ai_result(result: ai_advisor.AdvisorResult) -> None:
     if result.finish_reason == "length":
         st.warning("模型输出达到长度上限，内容可能被截断；可缩短补充要求后重新生成。")
 
-    usage = result.usage or {}
-    parts = [f"模型 {result.model}"]
-    if usage.get("prompt_tokens"):
-        parts.append(f"提示 {usage['prompt_tokens']} tokens")
-    if usage.get("prompt_cache_hit_tokens"):
-        parts.append(f"上下文缓存命中 {usage['prompt_cache_hit_tokens']} tokens")
-    if usage.get("completion_tokens"):
-        parts.append(f"输出 {usage['completion_tokens']} tokens")
-    if usage.get("reasoning_tokens"):
-        parts.append(f"推理 {usage['reasoning_tokens']} tokens")
-    parts.append(f"用时 {result.elapsed_s:.1f}s")
-    parts.append("会话缓存结果（未重复计费）" if result.cached else "本次调用")
-    st.caption(" · ".join(parts))
-
     city = context.city if context is not None else "城市"
     safe_city = "".join(ch for ch in city if ch not in '\\/:*?"<>|') or "城市"
     st.download_button(
@@ -1077,10 +1030,7 @@ def _render_ai_result(result: ai_advisor.AdvisorResult) -> None:
         mime="text/markdown",
         width="stretch",
     )
-    st.caption(
-        "⚠️ 以上内容由 DeepSeek 基于本项目演示数据生成，可能存在遗漏或不准确；"
-        "房租、物价、教育、医疗、通勤等未覆盖信息请以当地官方 / 实际口径为准。"
-    )
+    st.caption("内容由 AI 生成，仅供参考；请以当地实际数据为准。")
 
 
 def render_ai_advisor(
@@ -1095,15 +1045,6 @@ def render_ai_advisor(
     _render_ai_status(creds)
     if not creds.usable:
         return
-
-    widgets.insight_box(
-        "<strong>🧠 工作方式：</strong> 本地计算城市指标、百分位、住房情景与可替代城市，"
-        "只把压缩后的事实交给 DeepSeek；原始数据与 API 密钥都不会进入提示词。",
-        tone="lilac",
-    )
-    st.caption(
-        "分析范围：全量城市（不受侧边栏筛选限制）· 相同输入复用会话缓存，避免重复计费。"
-    )
 
     submitted, city, profile, deep_think = _render_ai_form(
         all_df, creds, province_map
@@ -1125,7 +1066,7 @@ def render_ai_advisor(
             if isinstance(cached, ai_advisor.AdvisorResult):
                 result = replace(cached, cached=True)
             else:
-                with st.spinner("DeepSeek 正在基于本地数据生成解读与建议……"):
+                with st.spinner("正在生成解读与建议……"):
                     result = ai_advisor.analyze_city(
                         all_df,
                         city,
@@ -1155,18 +1096,12 @@ def render_ai_advisor(
     if result is not None:
         _render_ai_result(result)
     elif not submitted:
-        st.info(
-            "填写上方收入、住房状态与优先级后，点击「✨ 生成生活成本解读与建议」。"
-            "首次调用会消耗少量 DeepSeek tokens；相同输入再次生成会直接复用缓存。"
-        )
+        st.info("填写上方信息后，点击「✨ 生成生活成本解读与建议」获取分析。")
 
     if st.button("🧹 清空本次 AI 结果", key="ai_clear", width="stretch"):
         st.session_state.pop(AI_LAST_KEY, None)
         st.session_state.pop(AI_CACHE_KEY, None)
         st.rerun()
-
-
-
 
 
 def render_forecast(
@@ -1178,30 +1113,16 @@ def render_forecast(
     widgets.module_header(
         "04",
         "📉 房价趋势预测",
-        "历史走势、机器学习递归外推与 walk-forward 外样本回测",
+        "历史走势与机器学习预测",
         anchor="sec-forecast",
         divider="lattice",
     )
 
-    with st.expander("📖 预测方法论与数据口径说明", expanded=False):
+    with st.expander("📖 预测方法说明", expanded=False):
         st.markdown(
-            f"**机器学习策略：全样本城市面板 + 递归多步预测**\n\n"
-            f"1. **历史数据**：`data/house_price_history.csv` 提供 2005–{DATA_REF_YEAR} 年各城市年度住房均价"
-            f"（{DATA_REF_YEAR} 年与房价快照完全一致；历史序列按演示口径重建，非官方统计）；\n"
-            f"2. **特征工程**：对每个「城市 × 年份」样本构造滞后涨幅（1/3/5 年）、长期年均涨幅、"
-            f"涨幅波动率、房价收入比（历年收入用宏观工资增速近似）与城市收入 / 人口等静态基本面，"
-            f"并加入「全国上一年平均涨幅」刻画宏观周期；\n"
-            f"3. **中心化建模与滚动验证**：目标 = 下一年城市涨幅 − 全国同期涨幅（去除共同"
-            f"宏观冲击），用梯度提升回归树（scikit-learn GradientBoosting；未安装时自动回退 "
-            f"numpy 岭回归）拟合。采用 expanding walk-forward（滚动扩展窗口）评估："
-            f"对最近 3 个验证年逐年重训并外推，各验证年模型不接触当年及以后数据，"
-            f"严格避免前瞻偏差，逐年生模型留存用于下方「外样本回测」；\n"
-            f"4. **递归外推**：以 {DATA_REF_YEAR} 年价格为起点逐年滚动预测（预测期年份特征被"
-            f"钳制在训练域内，避免树模型外推抖动），预测值 = 模型预测偏离 + 全国涨幅宏观情景"
-            f"（可在下方切换保守 / 基准 / 乐观），并按验证残差标准差"
-            f"给出 {forecast.DEFAULT_CONF * 100:.0f}% 置信区间。\n\n"
-            f"> ⚠️ 数据为演示合成口径（见 data/metadata.json），预测仅用于展示机器学习建模流程，"
-            f"不构成任何投资 / 购房建议。"
+            f"基于 2005–{DATA_REF_YEAR} 年城市房价历史，使用梯度提升回归树做滚动训练与"
+            f"递归外推，并给出 {forecast.DEFAULT_CONF * 100:.0f}% 置信区间。"
+            "预测结果仅用于展示建模流程，不构成投资或购房建议。"
         )
 
     # 构建 / 训练预测流水线（模型跨 rerun 缓存，仅在数据变化时重训）
@@ -1209,20 +1130,14 @@ def render_forecast(
     pipeline: dict | None = None
     try:
         pipeline = _load_forecast_pipeline(fc_sig, DATA_DIR)
-    except Exception as exc:  # noqa: BLE001 - 外部数据 / 训练环节异常均只降级提示
+    except Exception:  # noqa: BLE001 - 外部数据 / 训练环节异常均只降级提示
         logger.exception("房价预测流水线构建失败")
-        st.warning(
-            f"房价趋势预测暂不可用（{exc}）：请确认 data/house_price_history.csv "
-            f"存在并包含 2005–{DATA_REF_YEAR} 的完整历史序列。"
-        )
+        st.warning("房价趋势预测暂不可用，请检查历史房价数据是否完整。")
         return
 
     artifacts = (pipeline or {}).get("artifacts") or {}
     if artifacts.get("model") is None and artifacts.get("ridge") is None:
-        st.info(
-            "预测引擎暂不可用：请确认 data/house_price_history.csv 存在，"
-            f"且包含 2005–{DATA_REF_YEAR} 完整历史序列。"
-        )
+        st.info("预测引擎暂不可用，请检查历史房价数据。")
         return
 
     fc_metrics = artifacts.get("metrics") or {}
@@ -1264,17 +1179,8 @@ def render_forecast(
         st.markdown("##### 🧠 模型概况")
         backend = str(artifacts.get("backend") or "")
         backend_name = forecast.MODEL_NAMES.get(backend, backend or "未知后端")
-        test_years = fc_metrics.get("test_years") or ()
-        window_text = (
-            f"{test_years[0]}–{test_years[1]} 年各外推 1 年"
-            if len(test_years) == 2 else "未记录验证窗口"
-        )
         st.markdown(
             f"- **算法**：{backend_name}\n"
-            f"- **训练样本（逐年累计）/ 验证**："
-            f"{_num_text(fc_metrics.get('train_samples'), '{:,.0f}')} / "
-            f"{_num_text(fc_metrics.get('test_samples'), '{:,.0f}')} 条\n"
-            f"- **验证方式**：walk-forward 逐年重训（{window_text}）\n"
             f"- **外样本 RMSE / R²**：{_num_text(fc_metrics.get('rmse'), '{:.1%}')} / "
             f"{_num_text(fc_metrics.get('r2'), '{:.2f}')}，"
             f"方向命中率 {_num_text(fc_metrics.get('hit_rate'), '{:.0%}')}"
@@ -1284,9 +1190,9 @@ def render_forecast(
     fc = None
     try:
         fc = _forecast_city_cached(fc_sig, fc_city, int(fc_horizon), fc_macro_adj)
-    except Exception as exc:  # noqa: BLE001 - 预测失败仅提示并记录日志
+    except Exception:  # noqa: BLE001 - 预测失败仅提示并记录日志
         logger.exception("城市「%s」房价预测失败", fc_city)
-        st.warning(f"城市「{fc_city}」预测失败：{exc}")
+        st.warning(f"城市「{fc_city}」预测暂不可用。")
 
     if fc is None:
         return
@@ -1294,7 +1200,7 @@ def render_forecast(
     fc = dict(fc)
     fc["macro_adj"] = fc_macro_adj
     fc["scenario_label"] = fc_scenario_label
-    _render_forecast_result(fc, fc_city, fc_horizon, artifacts, pipeline, main_color)
+    _render_forecast_result(fc, fc_city, fc_horizon, artifacts, main_color)
     _render_forecast_validation(pipeline, fc_city, main_color)
 
 
@@ -1303,7 +1209,6 @@ def _render_forecast_result(
     fc_city: str,
     fc_horizon: int,
     artifacts: dict,
-    pipeline: dict,
     main_color: str,
 ) -> None:
     """渲染单城市预测结果（KPI、走势图、特征重要性、逐年明细表）。"""
@@ -1338,14 +1243,6 @@ def _render_forecast_result(
             sub=f"置信水平 {fc['confidence'] * 100:.0f}%",
         )
 
-    # 面板覆盖的城市数（用于特征重要性图注，避免写死城市数量）
-    cross_df = pipeline.get("cross")
-    panel_cities = (
-        int(cross_df["city"].nunique())
-        if isinstance(cross_df, pd.DataFrame) and "city" in cross_df.columns
-        else 0
-    )
-
     if hist_stats is not None:
         # 结论文案由 forecast 侧拼装，属增强信息：旧版工件 / 字段缺失时只降级，
         # 不影响上方 KPI 与走势图等主结论
@@ -1368,7 +1265,7 @@ def _render_forecast_result(
         )
         render_fig(fig)
     with f_side:
-        st.markdown("#### 🧠 关键驱动特征（全样本模型）")
+        st.markdown("#### 🧠 关键驱动特征")
         importance = artifacts.get("importance")
         if (
             isinstance(importance, pd.DataFrame)
@@ -1389,13 +1286,8 @@ def _render_forecast_result(
                 xlabel="特征重要性", fmt="{:.3f}", figsize=(5.2, 5.4),
             )
             render_fig(fig2)
-            st.caption(
-                "重要性来自全量 "
-                + (f"{panel_cities} 城" if panel_cities else "样本")
-                + "面板模型；年份 / 全国动量等宏观特征用于刻画周期。"
-            )
         else:
-            st.info("本次流水线未产出特征重要性数据（可能是旧版工件）。")
+            st.info("暂无特征重要性数据。")
 
     def _fmt_pct(value: float | None) -> str:
         """百分比文本（如 +3.2%）；None / NaN 等缺失值统一显示 —。"""
@@ -1427,13 +1319,13 @@ def _render_forecast_result(
             )
             st.dataframe(recap_df, hide_index=True, width="stretch")
         else:
-            st.info("暂无该城市的历史回顾统计。")
+            st.info("暂无历史回顾数据。")
 
     with fc_detail:
         st.markdown(f"#### 🗓️ 逐年预测明细（{DATA_REF_YEAR + 1}–{fc_last_year}）")
         fc_detail_df = _rename_columns_exact(fc["forecast"], FC_DETAIL_COLUMNS)
         if fc_detail_df is None:
-            st.info("预测明细字段与预期不一致，已跳过展示。")
+            st.info("预测明细暂不可用。")
         else:
             st.dataframe(
                 widgets.fmt_table(
@@ -1451,26 +1343,17 @@ def _render_forecast_result(
             mime="text/csv",
         )
 
-    st.caption(
-        "注：预测为基于演示数据的机器学习外推，置信区间随预测期延长而变宽；"
-        "房价单位为元/㎡，同比涨幅为预测年度涨幅（%）。"
-    )
-
 def _render_forecast_validation(
     pipeline: dict, fc_city: str, main_color: str
 ) -> None:
     """渲染“模型验证与外样本回测”折叠面板（逐年指标 + 选定城市回测）。"""
     artifacts = pipeline.get("artifacts") or {}
     folds = artifacts.get("folds") or []
-    with st.expander("🎯 模型验证与外样本回测（walk-forward）", expanded=False):
-        st.markdown(
-            "**无前瞻验证**：对每个验证年，用截止其上一年（含）的真实数据重新训练模型"
-            "并外推下一年，验证集不参与训练。下方指标为逐年重训后在外样本上聚合得到，"
-            "可视为模型真实外推能力的估计。"
-        )
+    with st.expander("🎯 模型验证与外样本回测", expanded=False):
+        st.markdown("每个验证年仅使用此前数据训练并外推下一年，避免前瞻偏差。")
         view = _folds_view(folds)
         if view is None:
-            st.info("当前流水线未启用逐年 walk-forward 验证（可能是旧版工件）。")
+            st.info("暂无逐年验证数据。")
         else:
             st.markdown("##### 📐 逐年外样本指标（验证年 → 预测下一年）")
             st.dataframe(
@@ -1482,11 +1365,6 @@ def _render_forecast_validation(
                 hide_index=True,
                 width="stretch",
             )
-            st.caption(
-                "RMSE / MAE / R² / 命中率基于「下一年实际涨幅」口径（验证期全国涨幅按当年"
-                "真实值计入）；带“偏离”前缀的同名指标去掉全国共同涨落后、仅评估城市偏离"
-                "部分的预测能力，与模型的目标空间一致。"
-            )
 
         st.markdown(f"#### 🧭 「{fc_city}」逐年外样本回测（预测 vs 实际）")
         try:
@@ -1494,7 +1372,7 @@ def _render_forecast_validation(
             bt = _city_backtest_cached(_forecast_signature(), fc_city)
         except Exception as exc:  # noqa: BLE001 - 回测属增强信息，失败不影响主结论
             logger.warning("城市「%s」外样本回测不可用：%s", fc_city, exc)
-            st.info(f"该城市暂无可用的回测结果：{exc}")
+            st.info("该城市暂无可用的回测结果。")
             return
 
         error_abs = _abs_error_series(bt)
@@ -1511,14 +1389,10 @@ def _render_forecast_validation(
                 title=f"「{fc_city}」walk-forward 外样本回测",
             )
             render_fig(fig)
-            st.caption(
-                "回测口径：各验证年使用“截止上一年的模型”外推一个年度；验证期的全国涨幅取"
-                "当年真实值，用于单独衡量机器学习“城市偏离”部分的预测力（不含宏观情景假设）。"
-            )
         with v_tab:
             bt_view = _rename_columns_exact(bt, BACKTEST_COLUMNS)
             if bt_view is None:
-                st.info("回测结果字段与预期不一致，已跳过展示。")
+                st.info("回测结果暂不可用。")
             else:
                 st.dataframe(
                     widgets.fmt_table(
@@ -1529,7 +1403,6 @@ def _render_forecast_validation(
                     hide_index=True,
                     width="stretch",
                 )
-                st.caption("房价单位：元/㎡；相对误差 =（预测 ÷ 实际 − 1）× 100%。")
 
 
 
@@ -1580,11 +1453,7 @@ def render_happiness_ranking(
 def render_affordability(filtered_df: pd.DataFrame, main_color: str) -> None:
     """城市排行：住房可负担性指数分析。"""
     widgets.section_title("🏠 住房可负担性指数分析", anchor="sec-affordability")
-    widgets.insight_box(
-        "<strong>💡 可负担指数 = 年收入 ÷ 房价（元/㎡）</strong> · "
-        "数值越高，购买同样面积所需的年数越少，住房压力越小。",
-        tone="mint",
-    )
+    st.caption("可负担指数 = 年收入 ÷ 房价（元/㎡），数值越高代表住房压力越小。")
 
     aff_col1, aff_col2 = st.columns(2)
 
@@ -1616,10 +1485,6 @@ def render_affordability(filtered_df: pd.DataFrame, main_color: str) -> None:
 def render_top20(filtered_df: pd.DataFrame) -> None:
     """城市排行：可负担指数 TOP 20 明细（表格，避免与上方排名图重复）。"""
     widgets.section_title("🏆 可负担指数 TOP 20 明细", anchor="sec-top20")
-    st.caption(
-        "当前筛选范围内可负担指数最高的城市（最多 20 个），"
-        "按可负担指数降序排列；指数 = 年收入 ÷ 房价（元/㎡）。"
-    )
 
     top20 = analysis.top_n(filtered_df, "value_index", 20)
     st.dataframe(
@@ -1644,10 +1509,7 @@ def render_outliers(filtered_df: pd.DataFrame, main_color: str) -> None:
     combined_mask = outlier_happy_mask | outlier_value_mask
     outlier_df = filtered_df.loc[combined_mask]
 
-    st.caption(
-        f"在 {len(filtered_df)} 个城市中识别出 {len(outlier_df)} 个异常值城市"
-        "（幸福度或可负担指数超出 IQR 上下界）。"
-    )
+    st.caption(f"共识别出 {len(outlier_df)} 个异常值城市。")
 
     out_col1, out_col2 = st.columns(2)
     with out_col1:
@@ -1679,11 +1541,7 @@ def render_outliers(filtered_df: pd.DataFrame, main_color: str) -> None:
 
     with st.expander("📖 异常值检测方法说明"):
         st.markdown(
-            "**IQR 方法（Tukey's fence）**：\n\n"
-            "1. 计算指标的四分位数 Q1 与 Q3，IQR = Q3 - Q1；\n"
-            "2. 判定下界 = Q1 - 1.5×IQR，上界 = Q3 + 1.5×IQR；\n"
-            "3. 数值落在区间之外的样本即为异常值。\n\n"
-            "本页面对「幸福度」与「可负担指数」两个指标分别检测，任一指标异常即标记。"
+            "IQR 方法：超出 Q1 − 1.5×IQR 至 Q3 + 1.5×IQR 范围的样本视为异常值。"
         )
 
 
@@ -1771,24 +1629,13 @@ def _career_detail_view(rows: pd.DataFrame, fields: tuple[str, ...]) -> pd.DataF
 
 
 def _render_career_health(health: dict) -> None:
-    """支柱产业字段可用性提示（仅在字段缺失 / 全空时展示，说明降级原因）。"""
-    issues: list[str] = []
-    if health.get("missing_columns"):
-        issues.append("缺失字段：" + "、".join(f"`{c}`" for c in health["missing_columns"]))
-    if health.get("blank_columns"):
-        issues.append("无内容字段：" + "、".join(f"`{c}`" for c in health["blank_columns"]))
-    if health.get("empty_numeric_columns"):
-        issues.append(
-            "全空数值字段：" + "、".join(f"`{c}`" for c in health["empty_numeric_columns"])
-        )
-    if not issues:
-        return
-    st.warning(
-        "⚠️ 支柱产业数据字段不完整（"
-        + "；".join(issues)
-        + "），相关维度在推荐中按 0 分计入。请重新运行 `python scripts/crawl_industry.py`"
-        f" 生成完整的 `data/industry.csv`（当前可用 {health.get('rows', 0)} 条记录）。"
-    )
+    """支柱产业字段缺失时的简短提示。"""
+    if (
+        health.get("missing_columns")
+        or health.get("blank_columns")
+        or health.get("empty_numeric_columns")
+    ):
+        st.warning("支柱产业数据不完整，相关维度已按 0 分计入。")
 
 
 def render_career_guidance(
@@ -1801,34 +1648,22 @@ def render_career_guidance(
     widgets.section_title("🧭 就业指导与产业推荐", anchor="sec-career")
 
     if industry_df is None or industry_df.empty:
-        st.info(
-            "未找到支柱产业数据（`data/industry.csv`），就业指导功能暂不可用。\n\n"
-            "请先在项目根目录执行数据管道 `python scripts/crawl_industry.py`，"
-            "爬取城市支柱产业数据后刷新本页。"
-        )
+        st.info("支柱产业数据暂不可用，就业指导功能已关闭。")
         return
 
     health = data_loader.industry_health(industry_df)
     _render_career_health(health)
-    _render_career_methodology(industry_df, filtered_df, health)
+    _render_career_methodology(filtered_df, health)
 
     profile = _render_career_profile_form()
-    st.caption(
-        f"🎯 推荐范围为侧边栏筛选结果（当前 {len(filtered_df)} 个城市 × "
-        f"{health['categories']} 个行业大类）；"
-        "在左侧「分析控制面板」切换省份或数值区间即可改变推荐范围。"
-    )
 
     try:
         scored, city_rank = career_engine_cached(
             career.profile_key(profile), industry_df, filtered_df
         )
-    except Exception as exc:  # noqa: BLE001 - 推荐失败仅提示，不中断整页
+    except Exception:  # noqa: BLE001 - 推荐失败仅提示，不中断整页
         logger.exception("就业推荐引擎执行失败")
-        st.error(
-            f"就业推荐计算失败：{exc}；"
-            "请检查 `data/industry.csv` 字段完整性后刷新页面。"
-        )
+        st.error("就业推荐计算失败，请稍后重试。")
         return
 
     if scored.empty:
@@ -1845,64 +1680,28 @@ def render_career_guidance(
         _render_career_recommendations(profile, scored, city_rank, main_color)
     with tab_city:
         _render_career_city_panorama(
-            profile, scored, city_rank, industry_df, main_color, province_map
+            profile, scored, city_rank, main_color, province_map
         )
     with tab_skill:
         _render_career_skill_map(profile, industry_df, main_color)
 
 
-def _render_career_methodology(
-    industry_df: pd.DataFrame, filtered_df: pd.DataFrame, health: dict
-) -> None:
-    """渲染「数据来源 / 爬虫口径 / 推荐模型」说明面板。"""
+def _render_career_methodology(filtered_df: pd.DataFrame, health: dict) -> None:
+    """渲染精简版的产业数据与推荐模型说明。"""
     with st.expander("📖 数据来源、爬虫口径与推荐模型说明", expanded=False):
         st.markdown(
-            "**1️⃣ 支柱产业数据库（爬虫管道产出）**\n\n"
-            "- 数据管道：`python scripts/crawl_industry.py`（两阶段）\n"
-            "  ① *snapshot*：把种子口径渲染成 8 个区域「支柱产业与人才需求统计快报」"
-            "HTML 页面（`data/raw/industry/`），模拟公开统计网页结构；\n"
-            "  ② *crawl*：用 `city_insight.crawler` 的礼貌抓取器抓取这些页面——"
-            "自定义 User-Agent 标识身份、robots.txt 准入检查、同域请求限速、"
-            "失败指数退避重试、响应按 URL 摘要落盘缓存，再由 "
-            "BeautifulSoup（缺失时回退 stdlib `html.parser`）解析表格，"
-            "最后清洗规范化写入 `data/industry.csv`。\n"
-            "- 合规与可复现：默认只抓取仓库内置离线快照（`file://`），"
-            "不产生对外网络请求；如需对接真实公开统计站点，用 "
-            "`--url https://...` 追加数据源，并请先确认站点 robots.txt 与使用条款。\n\n"
-            "**2️⃣ 字段口径**（口径说明见 `data/metadata.json`）\n\n"
-            "| 字段 | 含义 |\n| --- | --- |\n"
-            f"| 支柱产业 / 行业大类 | 具体产业名录与其所属行业大类（共 {len(CATEGORIES)} 类） |\n"
-            "| 就业占比(%) | 该产业从业人员占城镇就业的比重（演示口径） |\n"
-            "| 平均月薪(元) | 该产业岗位中位月薪，按城市收入水平缩放 |\n"
-            "| 需求景气指数 | 人才需求热度（0-100，越高越缺人） |\n"
-            "| 岗位年增速(%) | 近年岗位数量年均变化 |\n"
-            "| 学历门槛 / 核心技能 | 岗位典型学历要求与产业核心技能标签 |\n\n"
-            "**3️⃣ 推荐打分模型**（可解释的加权模型，权重可在下方滑块调整）\n\n"
-            "```\n"
-            "匹配度 = 100 × 学历修正 × Σ wᵢ·sᵢ / Σ wᵢ\n"
-            "```\n"
-            "- **技能匹配**：你的技能对「该产业核心技能」的覆盖率；\n"
-            "- **薪资待遇**：min(产业平均月薪 ÷ 期望月薪, 1.2) ÷ 1.2；\n"
-            "- **发展空间**：需求景气指数（权重 0.6）+ 岗位增速百分位（权重 0.4）；\n"
-            "- **岗位规模**：该产业就业占比在候选集中的百分位；\n"
-            "- **生活宜居**：城市幸福度 / 可负担指数 / 房价压力百分位合成"
-            "（勾选「优先低生活成本」会加大可负担与房价权重）；\n"
-            "- **学历修正**：学历低于岗位门槛时每档折减 6%（0.94^档差）。\n\n"
-            "**4️⃣ 结果视图**\n\n"
-            "- 「🎯 五维得分」逐项展示各维度子得分（0-100）与最终匹配度；\n"
-            "- 「🧩 技能与岗位」给出学历门槛差距、已具备 / 待补强技能与典型岗位方向；\n"
-            "- 推荐明细与城市级推荐均可导出 CSV，便于线下二次分析。\n\n"
-            f"> 当前库覆盖 **{health['cities']} 个城市 / {health['rows']} 条"
-            f"「城市 × 支柱产业」记录**（{health['categories']} 个行业大类），"
-            f"本次推荐候选为筛选后的 {len(filtered_df)} 个城市。\n"
-            "> ⚠️ 产业数据为演示口径合成数据（非官方统计），推荐结果仅用于展示分析流程，"
-            "不构成任何求职 / 报考建议。"
+            f"产业数据来自项目内置的离线统计快照，覆盖 {health['cities']} 个城市、"
+            f"{health['rows']} 条记录（{health['categories']} 个行业大类）；"
+            f"本次候选为筛选后的 {len(filtered_df)} 个城市。\n\n"
+            "匹配度为技能、薪资、发展、规模、宜居五个维度的可解释加权得分，"
+            "权重可在下方调整。\n\n"
+            "> 数据为演示口径，推荐结果仅供参考，不构成求职建议。"
         )
 
 
 def _render_career_profile_form() -> career.CareerProfile:
     """渲染求职画像表单（学历 / 期望薪资 / 技能 / 偏好权重），返回 CareerProfile。"""
-    st.markdown("### 🧑‍🎓 求职画像（调整后推荐结果实时刷新）")
+    st.markdown("### 🧑‍🎓 求职画像")
     col_basic, col_skill, col_weight = st.columns([1, 1.25, 1])
 
     with col_basic:
@@ -1917,7 +1716,7 @@ def _render_career_profile_form() -> career.CareerProfile:
         )
         prefer_low_cost = st.toggle(
             "优先考虑低生活成本城市", value=False, key="career_low_cost",
-            help="开启后会提高「可负担指数」与「低房价」在宜居维度中的权重",
+            help="提高低房价与高可负担城市的权重",
         )
         max_results = max(5, int(settings.max_career_results))
         top_n = st.slider(
@@ -1933,7 +1732,6 @@ def _render_career_profile_form() -> career.CareerProfile:
             default=[tag for tag in ("Python", "数据分析") if tag in SKILL_TAGS],
             key="career_skills",
             placeholder="选择你的技能标签",
-            help=f"标签来自 {len(CATEGORIES)} 个行业大类的核心技能库（industry_kb.SKILL_TAGS）",
         )
         categories = st.multiselect(
             "期望行业大类（留空 = 不限）",
@@ -2052,7 +1850,7 @@ def _render_career_recommendations(
 
     chart_col, table_col = st.columns([1, 1.35])
     with chart_col:
-        st.markdown("#### 📊 匹配度构成（各维度加权贡献）")
+        st.markdown("#### 📊 匹配度构成")
         # 只保留权重 > 0 的维度：图例与条形一一对应，避免出现零长度分段混淆
         active_dims = _active_contribution_dims(profile)
         contributions = _career_contributions(profile, top_rows, active_dims)
@@ -2070,10 +1868,6 @@ def _render_career_recommendations(
                 figsize=(6.0, max(4.2, len(contributions) * 0.42 + 2.5)),
             )
         )
-        st.caption(
-            "条形总长 ≈ 匹配度（未含学历修正项），每段代表一个维度的加权得分"
-            "（分段颜色与图例一一对应）；权重为 0 的维度不会出现在条形与图例中。"
-        )
 
     with table_col:
         st.markdown(f"#### 📋 推荐明细 TOP {len(top_rows)}")
@@ -2082,7 +1876,6 @@ def _render_career_recommendations(
             options=list(CAREER_DETAIL_VIEWS),
             horizontal=True,
             key="career_detail_view",
-            help="总览看薪资与景气度；五维得分看各维度子得分；技能与岗位看学历门槛与岗位方向",
         )
         detail = _career_detail_view(top_rows, CAREER_DETAIL_VIEWS[view])
         st.dataframe(
@@ -2092,15 +1885,6 @@ def _render_career_recommendations(
             ),
             height=380,
         )
-        if view == "🎯 五维得分":
-            st.caption(
-                "五个维度子得分均为 0-100 分；匹配度 = Σ(权重 × 子得分) × 学历修正系数。"
-            )
-        elif view == "🧩 技能与岗位":
-            st.caption(
-                "学历差距为「岗位门槛 − 你的学历」：为正表示需提升学历（每差一档匹配度折减 6%），"
-                "为负表示学历高于门槛、具备竞争优势。"
-            )
         st.download_button(
             "⬇️ 下载推荐结果（CSV）",
             data=top_rows.rename(columns=CAREER_LABELS).to_csv(
@@ -2161,12 +1945,11 @@ def _render_career_city_panorama(
     profile: career.CareerProfile,
     scored: pd.DataFrame,
     city_rank: pd.DataFrame,
-    industry_df: pd.DataFrame,
     main_color: str,
     province_map: dict[str, str],
 ) -> None:
     """Tab 2：城市产业全景（城市级推荐 + 薪资×需求散点 + 行业大类 + 单城市结构）。"""
-    st.markdown("#### 🏙️ 城市级推荐（每城取匹配度最高的代表产业）")
+    st.markdown("#### 🏙️ 城市级推荐")
     if city_rank.empty:
         st.info("暂无可聚合的城市级推荐结果。")
     else:
@@ -2184,10 +1967,6 @@ def _render_career_city_panorama(
             data=city_display.to_csv(index=False).encode("utf-8-sig"),
             file_name="就业城市级推荐.csv",
             mime="text/csv",
-        )
-        st.caption(
-            "「覆盖行业大类」为该城市在候选范围内命中的行业大类（最多展示 "
-            f"{career.CATEGORY_MIX_LIMIT} 个），覆盖越宽说明产业面越广、可选择的岗位越多。"
         )
 
     plot_col, cat_col = st.columns([1.15, 1])
@@ -2212,7 +1991,6 @@ def _render_career_city_panorama(
                 title=f"候选产业薪资 × 需求景气（高亮 = TOP {top_n} 推荐）",
             )
         )
-        st.caption("气泡大小 = 该产业就业占比；越靠右上代表「高薪 + 高需求」。")
 
     with cat_col:
         st.markdown("#### 🧭 行业大类概览")
@@ -2283,17 +2061,9 @@ def _render_career_city_panorama(
         )
         best_here = structure.sort_values("match_score", ascending=False)
         st.caption(
-            "条形长度 = 该产业从业人员占城镇就业比重（产业结构规模）；"
-            f"该城市候选产业中与你匹配度最高的是「{best_here.iloc[0]['industry']}」"
+            f"该城市与你匹配度最高的产业是「{best_here.iloc[0]['industry']}」"
             f"（匹配度 {float(best_here.iloc[0]['match_score']):.1f}）。"
         )
-
-    provinces = sorted({province_map.get(city, "-") for city in scored["city"].unique()})
-    st.caption(
-        f"候选范围覆盖 {len(provinces)} 个省级行政区："
-        + "、".join(provinces[:8]) + ("……" if len(provinces) > 8 else "")
-        + f"；支柱产业库共覆盖 {int(industry_df['city'].nunique())} 个城市。"
-    )
 
 
 def _render_career_skill_map(
@@ -2306,9 +2076,9 @@ def _render_career_skill_map(
         gap = career_skill_gap_cached(
             career.profile_key(profile), industry_df, SKILL_GAP_TOP_N
         )
-    except Exception as exc:  # noqa: BLE001 - 技能图谱失败仅提示，不中断整页
+    except Exception:  # noqa: BLE001 - 技能图谱失败仅提示，不中断整页
         logger.exception("技能需求图谱计算失败")
-        st.info(f"技能需求图谱暂不可用：{exc}")
+        st.info("技能需求图谱暂不可用。")
         return
 
     owned, missing = gap["matched"], gap["gaps"]
@@ -2317,10 +2087,7 @@ def _render_career_skill_map(
     ).sort_values("demand_heat", ascending=False).head(CAREER_COMPARE_TOP)
 
     if combined.empty:
-        st.info(
-            "暂无技能需求数据：支柱产业表的 `skills` 字段为空或缺失，"
-            "可重新运行 `python scripts/crawl_industry.py` 生成完整数据。"
-        )
+        st.info("暂无技能需求数据。")
         return
 
     st.markdown("#### 🧩 全市场技能需求热度（绿色 = 你已具备）")
@@ -2332,10 +2099,6 @@ def _render_career_skill_map(
                 title=f"技能需求热度 TOP {len(combined)}",
                 figsize=(6.4, max(3.6, len(combined) * 0.34 + 2)),
             )
-        )
-        st.caption(
-            "需求热度 = 覆盖产业数 × 平均需求景气指数 ÷ 100，"
-            "综合反映技能的「市场广度」与「紧缺程度」。"
         )
 
     with table_col:
@@ -2376,10 +2139,6 @@ def _render_career_skill_map(
         ),
         file_name="技能需求热度榜.csv",
         mime="text/csv",
-    )
-    st.caption(
-        "提示：优先补强「需求热度高 + 平均月薪高」的技能，"
-        "对提升匹配度与薪资议价能力的效果最明显。"
     )
 
 
@@ -2516,7 +2275,7 @@ def render_data_browser(
             # 仅当筛选结果变化时才重新生成；依赖缺失时降级为文字提示
             excel_bytes = excel_bytes_cached(city_display)
             if excel_bytes is None:
-                st.caption("（Excel 导出不可用：缺少 openpyxl 依赖）")
+                st.caption("Excel 导出暂不可用。")
             else:
                 st.download_button(
                     "📥 下载 Excel",
@@ -2558,13 +2317,10 @@ def render_data_browser(
 def _render_industry_quality(industry_df: pd.DataFrame | None) -> None:
     """数据质量报告 Tab 内：支柱产业数据集（爬虫采集）概览与导出。"""
     if industry_df is None or industry_df.empty:
-        st.info(
-            "未找到支柱产业数据集（`data/industry.csv`）；"
-            "运行 `python scripts/crawl_industry.py` 后即可在此查看。"
-        )
+        st.info("暂无支柱产业数据。")
         return
 
-    st.markdown("#### 🏭 支柱产业数据集（爬虫采集）")
+    st.markdown("#### 🏭 支柱产业数据集")
     health = data_loader.industry_health(industry_df)
     skills = {
         tag for value in industry_df["skills"] for tag in career.parse_skills(value)
@@ -2595,10 +2351,6 @@ def _render_industry_quality(industry_df: pd.DataFrame | None) -> None:
         ),
         height=360,
     )
-    st.caption(
-        "数据来源：`scripts/crawl_industry.py`（离线页面快照 → 礼貌抓取 → 表格解析 → 清洗落库）；"
-        "字段口径见 `data/metadata.json` 的 industry.csv 条目。"
-    )
     st.download_button(
         "📥 下载支柱产业数据（CSV）",
         data=preview.to_csv(index=False).encode("utf-8-sig"),
@@ -2616,7 +2368,6 @@ try:
     )
 except FileNotFoundError as exc:
     st.error(f"❌ 数据文件缺失：{exc}")
-    st.info("请确保 data/ 目录包含全部数据文件（清单见 data/metadata.json）。")
     st.stop()
 
 # 支柱产业（就业）数据集：可选加载，缺失时就业指导章节自动降级提示
@@ -2633,7 +2384,6 @@ with st.sidebar:
     nav_slot = st.empty()
 
     with st.expander("🔎 筛选条件", expanded=True):
-        st.caption("省份、关键词与数值范围会联动刷新全部模块。")
         selected_provinces = st.multiselect(
             "选择省份（留空=全部）",
             options=sorted(df["province"].unique()),
@@ -2669,16 +2419,11 @@ with st.sidebar:
         )
         main_color = COLOR_MAPS[chart_theme]
 
-        show_maps = st.toggle(
-            "显示地理地图（HTML 组件）", value=True, key="toggle_maps"
-        )
+        show_maps = st.toggle("显示地理地图", value=True, key="toggle_maps")
 
     # 回填功能导航（6 个模块按钮 + 折叠细分章节；页内锚点跳转不触发 rerun）
     with nav_slot.container():
         widgets.sidebar_nav(show_maps=show_maps)
-
-    st.caption("导航使用页内锚点，切换模块不会重置筛选条件或重新训练模型。")
-    st.caption("🎞️ 页面背景会随滚动在 7 个功能分幕间平滑渐变。")
 
 # ---------------- 数据筛选 ----------------
 mask = pd.Series(True, index=df.index)
