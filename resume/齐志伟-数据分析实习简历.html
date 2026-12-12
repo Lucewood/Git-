@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>齐志伟 · 数据分析 / 数据开发 实习生</title>
+<style>
+  :root{
+    --ink:#1c2b3a;
+    --body:#3b4d5e;
+    --muted:#6b7d8f;
+    --line:#dce7f2;
+    --blue:#1f5f9e;
+    --blue2:#2f80c9;
+    --blue3:#eaf4fd;
+    --dark:#0d3557;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{
+    background:#e8eef5;
+    font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC","Source Han Sans SC",Arial,sans-serif;
+    color:var(--ink);
+    -webkit-print-color-adjust:exact;
+    print-color-adjust:exact;
+  }
+  @page{size:A4;margin:0}
+  .page{
+    width:210mm;
+    height:297mm;
+    margin:0 auto;
+    background:#fff;
+    position:relative;
+    overflow:hidden;
+  }
+  @media screen{
+    body{padding:22px 0}
+    .page{box-shadow:0 14px 44px rgba(18,48,78,.18)}
+  }
+  @media print{
+    html,body{background:#fff}
+    .page{margin:0;box-shadow:none}
+  }
+
+  /* ---------- 顶部 ---------- */
+  .hero{
+    position:relative;
+    padding:10.5mm 15mm 8.2mm;
+    background:linear-gradient(118deg,#0b3153 0%,#1a5a91 52%,#2f80bd 100%);
+    color:#fff;
+    overflow:hidden;
+  }
+  .hero::before{
+    content:"";
+    position:absolute;
+    right:-56px;top:-92px;
+    width:270px;height:270px;
+    border-radius:50%;
+    background:rgba(255,255,255,.075);
+  }
+  .hero::after{
+    content:"";
+    position:absolute;
+    left:-70px;bottom:-130px;
+    width:240px;height:240px;
+    border-radius:50%;
+    border:1px solid rgba(255,255,255,.13);
+  }
+  .hero-inner{
+    position:relative;
+    z-index:1;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10mm;
+  }
+  .hero-main{flex:1;min-width:0}
+  .name{
+    font-size:28px;
+    line-height:1.1;
+    font-weight:700;
+    letter-spacing:2.5px;
+  }
+  .name small{
+    display:inline-block;
+    margin-left:8px;
+    font-size:9.5px;
+    font-weight:400;
+    letter-spacing:2px;
+    color:rgba(255,255,255,.62);
+    vertical-align:middle;
+  }
+  .role{
+    display:inline-block;
+    margin-top:6px;
+    padding:3.5px 10px;
+    border:1px solid rgba(255,255,255,.42);
+    border-radius:20px;
+    background:rgba(255,255,255,.10);
+    font-size:10.8px;
+    letter-spacing:.6px;
+    color:#eaf5ff;
+  }
+  .meta{
+    margin-top:7px;
+    font-size:10.2px;
+    letter-spacing:.3px;
+    color:rgba(255,255,255,.86);
+  }
+  .meta b{font-weight:600;color:#fff}
+  .contact{
+    margin-top:6px;
+    display:flex;
+    flex-wrap:wrap;
+    gap:5px 16px;
+    font-size:10.2px;
+    color:#fff;
+  }
+  .contact span{white-space:nowrap}
+  .contact a{color:#fff;text-decoration:none}
+  .contact em{
+    font-style:normal;
+    color:#bcdcff;
+    margin-right:4px;
+    font-weight:600;
+  }
+  .photo{
+    flex:0 0 auto;
+    width:27mm;
+    height:35.5mm;
+    border-radius:3.2mm;
+    overflow:hidden;
+    border:2.2px solid rgba(255,255,255,.88);
+    box-shadow:0 7px 20px rgba(0,0,0,.26);
+    background:#fff;
+  }
+  .photo img{
+    width:100%;height:100%;
+    object-fit:cover;
+    display:block;
+  }
+
+  /* ---------- 主体 ---------- */
+  .body{padding:6mm 15mm 4.5mm}
+  section{margin-top:3.2mm}
+  section:first-child{margin-top:0}
+  .sec-head{
+    display:flex;
+    align-items:baseline;
+    gap:7px;
+    padding-bottom:1.2mm;
+    margin-bottom:1.8mm;
+    border-bottom:1px solid var(--line);
+  }
+  .sec-num{
+    font-family:Georgia,"Times New Roman",serif;
+    font-size:9.5px;
+    font-weight:700;
+    color:var(--blue2);
+    letter-spacing:.5px;
+  }
+  .sec-title{
+    font-size:13px;
+    font-weight:700;
+    color:var(--dark);
+    letter-spacing:1.2px;
+  }
+  .sec-en{
+    margin-left:auto;
+    font-size:7.5px;
+    letter-spacing:1.8px;
+    color:#a3b4c5;
+    text-transform:uppercase;
+  }
+
+  /* 教育 */
+  .edu-row{
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    gap:6mm;
+  }
+  .edu-left{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 8px}
+  .edu-school{font-size:13.2px;font-weight:700;color:var(--dark);letter-spacing:.3px}
+  .edu-major{font-size:10.4px;font-weight:600;color:var(--blue)}
+  .edu-time{font-size:9.8px;color:var(--muted);white-space:nowrap}
+  .edu-line{
+    margin-top:1mm;
+    font-size:9.7px;
+    line-height:1.45;
+    color:var(--body);
+  }
+  .edu-line b{color:var(--dark);font-weight:700}
+  .edu-line .dot{color:#b6c6d6;margin:0 6px}
+
+  /* 技能 */
+  .skill-table{
+    display:grid;
+    grid-template-columns:19mm 1fr;
+    column-gap:4mm;
+    row-gap:1.4mm;
+  }
+  .skill-label{
+    font-size:9.5px;
+    font-weight:700;
+    color:var(--blue);
+    letter-spacing:.3px;
+    padding-top:.15mm;
+  }
+  .skill-text{
+    font-size:9.55px;
+    line-height:1.45;
+    color:var(--body);
+    text-align:justify;
+  }
+  .skill-text b{color:var(--dark);font-weight:700}
+
+  /* 项目 */
+  .project-card{
+    position:relative;
+    padding:3.1mm 3.8mm 2.9mm;
+    border:1px solid #d7e6f4;
+    border-radius:2.8mm;
+    background:linear-gradient(180deg,#fbfdff 0%,#f4faff 100%);
+  }
+  .project-card::before{
+    content:"";
+    position:absolute;
+    left:0;top:3.7mm;bottom:3.5mm;
+    width:2.6px;
+    border-radius:2px;
+    background:linear-gradient(180deg,var(--blue2),#8cc4ee);
+  }
+  .project-head{
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    gap:5mm;
+  }
+  .project-title{
+    font-size:12.8px;
+    font-weight:700;
+    color:var(--dark);
+    letter-spacing:.2px;
+  }
+  .project-meta{
+    font-size:9.2px;
+    color:var(--muted);
+    white-space:nowrap;
+  }
+  .project-sub{
+    margin-top:.6mm;
+    font-size:9.2px;
+    font-weight:600;
+    color:var(--blue);
+    letter-spacing:.3px;
+  }
+  .project-links{
+    display:flex;
+    align-items:center;
+    gap:1.4mm;
+    margin-top:1mm;
+    font-size:8.7px;
+    color:#7d90a3;
+  }
+  .project-links .link-label{
+    color:#8fa2b5;
+    letter-spacing:.3px;
+  }
+  .project-links a{
+    color:var(--blue);
+    text-decoration:none;
+    border-bottom:1px solid #b9d8ef;
+  }
+  .project-links .sep{color:#b7c7d6}
+  .stack{
+    display:flex;
+    flex-wrap:wrap;
+    gap:1.2mm;
+    margin:1.6mm 0 1.6mm;
+  }
+  .stack span{
+    padding:.5px 5px;
+    font-size:8.1px;
+    color:#245b8c;
+    background:#e9f4fd;
+    border:1px solid #d1e6f8;
+    border-radius:9px;
+    white-space:nowrap;
+  }
+  .overview{
+    font-size:9.55px;
+    line-height:1.48;
+    color:#33485c;
+    text-align:justify;
+  }
+  .overview b{color:var(--dark);font-weight:700}
+  .bullets{
+    list-style:none;
+    margin-top:1.5mm;
+  }
+  .bullets li{
+    position:relative;
+    padding-left:4mm;
+    margin-top:1.2mm;
+    font-size:9.5px;
+    line-height:1.46;
+    color:#33485c;
+    text-align:justify;
+  }
+  .bullets li::before{
+    content:"";
+    position:absolute;
+    left:.3mm;top:1.85mm;
+    width:1.35mm;height:1.35mm;
+    border-radius:50%;
+    background:var(--blue2);
+    box-shadow:0 0 0 1.1mm #e4f2fd;
+  }
+  .bullets b{color:var(--dark);font-weight:700}
+  .outcome{
+    margin-top:1.8mm;
+    padding:1.5mm 2.6mm;
+    border-left:2.4px solid var(--blue2);
+    background:#edf7ff;
+    font-size:9.3px;
+    line-height:1.44;
+    color:#2b4a66;
+    text-align:justify;
+  }
+  .outcome b{color:var(--blue);font-weight:700}
+
+  /* 自我评价 */
+  .eval-line{
+    position:relative;
+    padding-left:3.8mm;
+    margin-top:1.2mm;
+    font-size:9.55px;
+    line-height:1.45;
+    color:var(--body);
+    text-align:justify;
+  }
+  .eval-line:first-child{margin-top:0}
+  .eval-line::before{
+    content:"";
+    position:absolute;
+    left:0;top:1.8mm;
+    width:1.3mm;height:1.3mm;
+    border-radius:50%;
+    background:#7fb6e2;
+  }
+  .eval-line b{color:var(--dark);font-weight:700}
+
+  /* 页脚 */
+  .footer{
+    margin-top:2.4mm;
+    padding-top:1.2mm;
+    border-top:1px dashed #d3e1ee;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:5mm;
+    font-size:8.4px;
+    color:#8497aa;
+    letter-spacing:.2px;
+  }
+  .footer b{color:#4f6a84;font-weight:600}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ================= 顶部 ================= -->
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="hero-main">
+        <div class="name">齐志伟<small>QI ZHIWEI</small></div>
+        <div class="role">数据分析 / 数据开发 · 实习</div>
+        <div class="meta"><b>华北理工大学</b> · 数据科学与大数据技术 · 2028 届本科</div>
+        <div class="contact">
+          <span><em>电话</em>13224766084</span>
+          <span><em>邮箱</em>2662215845@qq.com</span>
+          <span><em>GitHub</em><a href="https://github.com/Lucewood/Git-/tree/master">github.com/Lucewood/Git-</a></span>
+        </div>
+      </div>
+      <div class="photo">
+        <img src="avatar.jpg" alt="齐志伟证件照">
+      </div>
+    </div>
+  </header>
+
+  <main class="body">
+
+    <!-- ================= 教育背景 ================= -->
+    <section>
+      <div class="sec-head">
+        <span class="sec-num">01</span>
+        <span class="sec-title">教育背景</span>
+        <span class="sec-en">Education</span>
+      </div>
+      <div class="edu-row">
+        <div class="edu-left">
+          <span class="edu-school">华北理工大学</span>
+          <span class="edu-major">数据科学与大数据技术 · 本科</span>
+        </div>
+        <span class="edu-time">2024.09 — 2028.06（预计）</span>
+      </div>
+      <div class="edu-line">
+        <b>主修课程：</b>Python 程序设计、Java 程序设计、C/C++ 程序设计、数据结构与算法、数据库原理、机器学习、大数据处理技术、数据可视化
+      </div>
+      <div class="edu-line">
+        <b>英语能力：</b>CET-4 / CET-6 均已通过<span class="dot">·</span>可阅读英文技术文档与报错信息，保持持续学习习惯
+      </div>
+    </section>
+
+    <!-- ================= 专业技能 ================= -->
+    <section>
+      <div class="sec-head">
+        <span class="sec-num">02</span>
+        <span class="sec-title">专业技能</span>
+        <span class="sec-en">Skills</span>
+      </div>
+      <div class="skill-table">
+        <div class="skill-label">编程语言</div>
+        <div class="skill-text"><b>Python（主力）</b>：数据处理、建模与自动化脚本；<b>Java / C++ / C</b>：掌握基础语法与面向对象，能完成课程设计级开发与代码阅读。</div>
+
+        <div class="skill-label">数据分析</div>
+        <div class="skill-text"><b>pandas</b> 多表连接、分组聚合、透视、类型清洗；<b>NumPy</b> 向量化计算；描述统计、相关性分析、IQR 异常检测、百分位排名与指标口径设计。</div>
+
+        <div class="skill-label">机器学习</div>
+        <div class="skill-text"><b>scikit-learn</b>（GradientBoostingRegressor）、特征工程、expanding walk-forward 滚动验证、递归多步预测、置信区间、特征重要性；RMSE / MAE / R² / 方向命中率评估。</div>
+
+        <div class="skill-label">可视化与 Web</div>
+        <div class="skill-text"><b>Matplotlib</b>（Agg 后端 / 图表工厂）、<b>Seaborn</b>、<b>pyecharts</b> 地理地图、<b>Streamlit</b> 交互看板；HTML / CSS 页面设计与视觉规范。</div>
+
+        <div class="skill-label">工程化与 AI</div>
+        <div class="skill-text"><b>Git</b>、<b>pytest / pytest-cov</b>、Streamlit AppTest、<b>GitHub Actions CI</b>、<b>Docker</b>、logging、环境变量配置与依赖降级；<b>DeepSeek / OpenAI 兼容 Chat API</b>、Prompt Engineering、本地检索增强、上下文压缩、提示词注入防护与密钥脱敏。</div>
+      </div>
+    </section>
+
+    <!-- ================= 项目经历 ================= -->
+    <section>
+      <div class="sec-head">
+        <span class="sec-num">03</span>
+        <span class="sec-title">项目经历</span>
+        <span class="sec-en">Project Experience</span>
+      </div>
+
+      <div class="project-card">
+        <div class="project-head">
+          <div class="project-title">中国城市生活成本与幸福感分析可视化平台</div>
+          <div class="project-meta">个人项目 · 2026.06 — 至今</div>
+        </div>
+        <div class="project-sub">从数据采集、指标建模、可视化分析到 AI 解读与云端部署的全链路数据产品</div>
+        <div class="project-links">
+          <span class="link-label">项目链接</span>
+          <a href="https://github.com/Lucewood/Git-/tree/master">项目源码</a>
+          <span class="sep">/</span>
+          <a href="https://appapppy-kcj4gq9wczcrwejaafc4ds.streamlit.app/">Streamlit 在线演示</a>
+        </div>
+
+        <div class="stack">
+          <span>Python</span><span>Streamlit</span><span>pandas</span><span>NumPy</span><span>scikit-learn</span><span>Matplotlib</span><span>Seaborn</span><span>pyecharts</span><span>DeepSeek API</span><span>pytest</span><span>Docker</span><span>GitHub Actions</span>
+        </div>
+
+        <p class="overview">
+          独立完成从数据生成 / 采集、清洗建模、可视化分析到 AI 解读与云端部署的全链路开发。覆盖全国 <b>248 个城市</b>、<b>8 个数据集</b>、<b>7,240 条结构化记录</b>，提供 <b>11 个分析模块</b>与 <b>13 类图表</b>，支持按省份、城市关键词与四项数值范围联动筛选。
+        </p>
+
+        <ul class="bullets">
+          <li><b>数据工程与可视化：</b>设计多源 CSV 加载与合并流程，按 <b>city</b> 左连接生成宽表，派生「住房可负担指数（年收入 ÷ 房价）」「综合宜居评分（0–100）」；实现数据质量校验、字段健康检查与 <b>mtime + size</b> 缓存签名，数据更新后缓存自动失效。封装 <b>13 类图表工厂</b>，用 pyecharts 生成省级宜居度与 Top50 城市价值指数地图，并将地图资源本地化以去除外部 CDN 依赖。</li>
+
+          <li><b>机器学习预测：</b>构建 <b>13 维面板特征</b>（滞后 1/3/5 年涨幅、长期 CAGR、涨幅波动率、房价收入比、收入 / 人口基本面等），训练 <b>GradientBoostingRegressor</b>（200 棵树 / depth=3 / subsample=0.85）；采用 <b>expanding walk-forward</b> 滚动验证严格避免前瞻偏差，输出 RMSE / MAE / R² / 方向命中率；对选定城市做递归多步预测并给出置信区间与特征重要性；缺 scikit-learn 时自动降级为 NumPy 岭回归。</li>
+
+          <li><b>推荐引擎设计：</b>设计可解释的<b>五维加权打分模型</b>（技能匹配 30% / 薪资 25% / 发展空间 20% / 岗位规模 10% / 生活宜居 15%），按学历门槛以 <b>0.94^档差</b> 折减；全向量化实现并保留标量参考版本做逐元素等价校验；输出技能缺口、典型岗位与逐条提升建议，支持三种结果视图与 CSV 导出。</li>
+
+          <li><b>LLM 应用落地：</b>采用「<b>本地检索计算 + 大模型生成</b>」两段式架构：城市指标、百分位、全国 / 本省参照、90㎡ 月供与替代城市全部本地确定性计算，仅将压缩后的事实（硬上限 <b>2,800 字符</b>）送入 DeepSeek；通过固定系统提示词命中前缀缓存、单轮对话、<b>max_tokens</b> 上限、会话缓存（≤8 条）、提示词注入防护与密钥脱敏，在保证结论可溯源的同时降低调用成本与泄露风险。</li>
+
+          <li><b>爬虫与工程质量：</b>实现通用爬虫框架——UA 标识、<b>robots.txt</b> 准入、同域限速、指数退避重试、URL 摘要磁盘缓存、http(s) / file 双协议；requests → urllib、BeautifulSoup → html.parser 双级依赖降级，解析与清洗分离，稳定产出 <b>792 条</b>支柱产业记录（16 个行业大类）。业务逻辑拆分为 <b>15 个职责单一模块</b>，纯函数与 UI 解耦；编写 <b>185 个 pytest 用例</b>（含 Streamlit AppTest 无头端到端），接入 GitHub Actions CI 与覆盖率；提供 Docker 分层构建与 <b>/_stcore/health</b> 健康检查；定位并修复 Streamlit Cloud 图表全空白问题（starlette gzip 吞掉 http.response.start），锁定 <b>1.3.1</b> 并补充 ASGI 回归测试。</li>
+        </ul>
+
+        <div class="outcome">
+          <b>项目成果：</b>数据管道一条命令重建，测试全绿并接入持续集成；形成「数据清洗 → 统计分析 → 机器学习预测 → 可解释推荐 → 大模型解读」的端到端可演示产品，支持 Docker / Streamlit Cloud 部署。
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 自我评价 ================= -->
+    <section>
+      <div class="sec-head">
+        <span class="sec-num">04</span>
+        <span class="sec-title">自我评价</span>
+        <span class="sec-en">About Me</span>
+      </div>
+      <div class="eval-line"><b>工程习惯：</b>坚持写测试、做异常降级、留日志；交付前先验证可复现与可维护，不满足于「能跑就行」。</div>
+      <div class="eval-line"><b>学习方式：</b>从问题出发查文档与源码；爬虫、机器学习、LLM 接入、Docker 部署均为项目期间自学并落地。</div>
+      <div class="eval-line"><b>表达协作：</b>文档与注释完整，能把指标口径、模型边界和结论讲清楚；习惯阅读英文官方文档与报错信息。</div>
+    </section>
+
+    <footer class="footer">
+      <span><b>实习安排：</b>随时到岗 · 实习时长不限 · 工作地点服从安排</span>
+      <span>齐志伟 · 数据分析 / 数据开发 实习生</span>
+    </footer>
+
+  </main>
+</div>
+</body>
+</html>
