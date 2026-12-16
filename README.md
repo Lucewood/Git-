@@ -2,7 +2,7 @@
 
 基于全国 **248 个城市**的收入、房价、常住人口与幸福度数据，使用 Streamlit 构建的交互式数据分析网页应用。
 
-> 数据为演示用合成数据集（口径见 `data/metadata.json`），非官方统计。
+> 主数据（收入 / 房价 / 人口 / 幸福度）已更新为 **2024 年公开权威统计口径**：收入、房价、GDP 来自各地统计年鉴与统计公报的公开汇编（聚汇数据），人口来自各市统计公报与统计年鉴（红黑人口库），港澳台采用官方统计或公开行情折算；详细来源、方法与不确定性见 `data/metadata.json` 与 `data/raw/real/` 快照。`industry.csv` 仍为演示口径的支柱产业数据。
 
 ---
 
@@ -71,13 +71,13 @@
 ├── assets/fonts/                 # 内置中文字体（Noto Sans SC + OFL 许可证）
 ├── data/                         # 数据文件 + metadata.json 数据字典
 │   ├── industry.csv              # 支柱产业与人才需求（爬虫产出）
+│   ├── raw/real/*.csv            # 公开统计源快照（收入/人口/GDP/房价观测与年鉴数据）
 │   ├── raw/industry/*.html       # 区域统计快报页面快照（爬虫数据源）
 │   └── crawl_cache/              # 爬虫响应缓存（.gitignore）
 ├── notebooks/                    # pyecharts 生成的 HTML 地图
 ├── scripts/
 │   ├── crawl_industry.py         # 支柱产业爬虫管道（快照 + 抓取 + 解析 + 落库）
-│   ├── generate_population.py    # 人口数据生成（可复现）
-│   ├── generate_house_price_history.py  # 房价历史序列生成（可复现）
+│   ├── build_real_data.py        # 读取公开统计快照，重建收入/人口/房价/房价历史/幸福度
 │   ├── generate_maps.py          # HTML 地图再生成
 │   └── fetch_fonts.py            # 内置中文字体下载 / 校验
 ├── tests/                        # pytest 单元测试 + AppTest 端到端测试
@@ -265,13 +265,20 @@ python scripts/crawl_industry.py --mode crawl \
 | 文件 | 字段 | 单位 |
 | --- | --- | --- |
 | `province.csv` | city, province | — |
-| `happiness.csv` | city, happiness | 指数 0-100 |
-| `income.csv` | city, income | 元/年 |
-| `house_price.csv` | city, house_price | 元/㎡ |
-| `house_price_history.csv` | city, year, house_price | 元/㎡（2005–2024，演示口径） |
-| `population.csv` | city, population | 万人 |
+| `happiness.csv` | city, happiness | 指数 0-100（客观福祉口径，2024） |
+| `income.csv` | city, income | 城镇居民人均可支配收入，元/年（2024） |
+| `house_price.csv` | city, house_price | 元/㎡（2024 年度均价） |
+| `house_price_history.csv` | city, year, house_price | 元/㎡（2005–2024；观测 + 年鉴增速回推） |
+| `population.csv` | city, population | 万人（2024 年末常住人口） |
 | `location.csv` | city, longitude, latitude | 度 |
-| `industry.csv` | city, industry, category, share_pct, avg_salary, demand_index, growth_pct, education, skills | % / 元·月⁻¹ / 指数 / %（爬虫采集，长表） |
+| `industry.csv` | city, industry, category, share_pct, avg_salary, demand_index, growth_pct, education, skills | % / 元·月⁻¹ / 指数 / %（爬虫采集，长表；演示口径） |
+
+**数据来源（参考年份 2024）**：
+- 收入 / GDP：聚汇数据城市排行榜（底层为各市统计年鉴、统计公报）；个别城市用 2024 年统计公报补录。
+- 常住人口 / 城镇化率 / 城乡收入比：红黑人口库（各市统计公报与统计年鉴）。
+- 房价：聚汇数据年度二手房均价；儋州、阿拉善用 2024 年统计公报销售额 ÷ 销售面积；港澳台为官方/公开成交行情折算。
+- 幸福度：因无覆盖 248 城的主观幸福感官方调查，采用 **客观福祉指数**（人均 GDP 40% + 城镇化率 20% + 城乡收入比 20% + 人口增速 20%，标准化加权并映射至 35–98），不等同于主观幸福感调查。
+- 房价历史：观测年份为真实二手房年均价；更早年份使用《中国城市统计年鉴》口径新建商品住宅均价的真实年度增速回推；香港使用差饷物业估价署售价指数；澳门、台湾为公开趋势近似路径。方法与来源详见 `data/metadata.json`。
 
 **派生指标**：
 - `value_index` 住房可负担指数 = 年收入 ÷ 房价（元/㎡）
@@ -279,8 +286,7 @@ python scripts/crawl_industry.py --mode crawl \
 
 数据管道（可复现）：
 ```bash
-python scripts/generate_population.py   # 重新生成人口数据
-python scripts/generate_house_price_history.py  # 重新生成房价历史序列
+python scripts/build_real_data.py       # 由 data/raw/real/ 快照重建收入/人口/房价/房价历史/幸福度
 python scripts/crawl_industry.py        # 重新爬取支柱产业数据（含页面快照）
 python scripts/generate_maps.py         # 重新生成 HTML 地图
 ```

@@ -1,8 +1,9 @@
 """房价历史加载、特征工程与机器学习预测（纯函数，无 UI / 无 Streamlit 依赖）。
 
 数据背景：
-- data/house_price_history.csv 提供各城市 2005-2024 年年度住房均价（演示口径），
-  2024 年与 data/house_price.csv 快照完全一致；
+- data/house_price_history.csv 提供各城市 2005-2024 年年度住房均价（真实观测 +
+  统计年鉴增速回推，口径见 data/metadata.json），2024 年与 data/house_price.csv
+  快照完全一致；
 - 收入 / 人口等截面特征来自主数据（2024 年），历史年份收入由全国名义工资增速
   近似外推得到，仅用于构造“房价收入比（可负担性）”等时变特征。
 
@@ -141,7 +142,7 @@ def load_house_history(data_dir: Path = DATA_DIR) -> pd.DataFrame:
     if not path.exists():
         raise FileNotFoundError(
             f"房价历史数据缺失: {path}"
-            "（可运行 python scripts/generate_house_price_history.py 生成）"
+            "（可运行 python scripts/build_real_data.py 由公开统计快照重建）"
         )
     df = pd.read_csv(path)
     df.columns = [str(c).strip() for c in df.columns]
