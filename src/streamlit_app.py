@@ -44,6 +44,7 @@ from city_insight.config import (
     COLUMN_LABELS,
     COLOR_MAPS,
     METRIC_UNITS,
+    PRICE_COLS,
     get_settings,
 )
 from city_insight.industry_kb import CATEGORIES, EDUCATION_LEVELS, SKILL_TAGS
@@ -110,8 +111,20 @@ TABLE_FORMAT: dict[str, str] = {
     "年收入": "{:,.0f}",
     "房价(元/㎡)": "{:,.0f}",
     "常住人口(万)": "{:,.0f}",
-    "可负担指数": "{:.2f}",
+    "可负担指数": "{:.1f}",
     "综合宜居分": "{:.1f}",
+    "物价指数": "{:.1f}",
+    "购买力指数": "{:.0f}",
+    "实际购买力收入": "{:,.0f}",
+    "月生活费(元)": "{:,.0f}",
+    "住房可负担分": "{:.1f}",
+    "生活成本可负担分": "{:.1f}",
+    "购买力得分": "{:.1f}",
+    "月供收入比": "{:.0%}",
+    "租金收入比": "{:.0%}",
+    "综合住房负担": "{:.0%}",
+    "生活费收入比": "{:.0%}",
+    "外卖综合优惠率": "{:.0%}",
 }
 
 # 就业推荐表格列格式（键 = COLUMN_LABELS 中文列名）
@@ -266,13 +279,22 @@ def _styled_table(
 
 def _means(df: pd.DataFrame) -> dict[str, float]:
     """筛选范围常用汇总量（供 KPI 卡片与城市画像“均值列”使用）。"""
+    def _mean(column: str) -> float:
+        if column not in df.columns:
+            return float("nan")
+        return float(pd.to_numeric(df[column], errors="coerce").mean())
+
     return {
-        "happiness": float(df["happiness"].mean()),
-        "income": float(df["income"].mean()),
-        "house_price": float(df["house_price"].mean()),
-        "population": float(df["population"].mean()),
-        "value_index": float(df["value_index"].mean()),
-        "composite_score": float(df["composite_score"].mean()),
+        "happiness": _mean("happiness"),
+        "income": _mean("income"),
+        "house_price": _mean("house_price"),
+        "population": _mean("population"),
+        "value_index": _mean("value_index"),
+        "composite_score": _mean("composite_score"),
+        "price_index": _mean("price_index"),
+        "purchasing_power": _mean("purchasing_power"),
+        "real_income": _mean("real_income"),
+        "living_cost": _mean("living_cost"),
         "population_sum": float(df["population"].sum()),
     }
 
@@ -296,6 +318,17 @@ def _num_text(value: object, fmt: str, fallback: str = "—") -> str:
 def _cny_text(value: object, fallback: str = "—") -> str:
     """金额 → 文本（如 ¥12,345）；缺失 / 非法值显示 fallback。"""
     return _num_text(value, "¥{:,.0f}", fallback)
+
+
+def _pct_text(value: object, digits: int = 0, fallback: str = "—") -> str:
+    """比率 → 百分比文本（如 0.28 → 28%）；缺失 / 非法值显示 fallback。"""
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return fallback
+    if not math.isfinite(number):
+        return fallback
+    return f"{number * 100:.{digits}f}%"
 
 
 def _file_signature(path: Path) -> tuple[int, int] | None:
@@ -637,6 +670,55 @@ def render_association(filtered_df: pd.DataFrame, main_color: str) -> None:
             )
         )
 
+    col_pp, col_price = st.columns(2)
+    with col_pp:
+        st.markdown("### 购买力 vs 幸福度")
+        fig = charts.scatter_with_regression(
+            filtered_df, "purchasing_power", "happiness",
+            color="#10b981",
+            xlabel=METRIC_UNITS["purchasing_power"],
+            ylabel=METRIC_UNITS["happiness"],
+            title="购买力与幸福度的关系",
+            n_boot=settings.n_boot_regression,
+        )
+        render_fig(fig)
+
+        corr_pp = analysis.safe_corr(
+            filtered_df["purchasing_power"], filtered_df["happiness"]
+        )
+        widgets.insight_box(
+            "<strong>📊 购买力洞察：</strong> "
+            + analysis.corr_summary_text(
+                corr_pp, 0.3,
+                "购买力越强的城市，幸福度往往也更高",
+                "购买力与幸福度的相关性较弱——高购买力并不自动等于高幸福感",
+            )
+        )
+
+    with col_price:
+        st.markdown("### 物价指数 vs 购买力指数")
+        fig = charts.scatter_with_regression(
+            filtered_df, "price_index", "purchasing_power",
+            color="#f59e0b",
+            xlabel=METRIC_UNITS["price_index"],
+            ylabel=METRIC_UNITS["purchasing_power"],
+            title="物价水平与购买力的关系",
+            n_boot=settings.n_boot_regression,
+        )
+        render_fig(fig)
+
+        corr_price_pp = analysis.safe_corr(
+            filtered_df["price_index"], filtered_df["purchasing_power"]
+        )
+        widgets.insight_box(
+            "<strong>📊 物价洞察：</strong> "
+            + analysis.corr_summary_text(
+                corr_price_pp, 0.3,
+                "物价越高购买力越受侵蚀（名义收入需按当地物价折算）",
+                "高物价城市通常也拥有更高名义收入，购买力差距被部分抵消",
+            )
+        )
+
     col_hm, col_dist = st.columns([1.15, 1])
     with col_hm:
         st.markdown("### 指标相关性矩阵")
@@ -667,6 +749,197 @@ def render_association(filtered_df: pd.DataFrame, main_color: str) -> None:
             render_fig(fig)
         else:
             st.info("筛选后的样本量不足，无法绘制分布图。")
+
+# 物价洞察展示的主要品类（字段 → 中文标签）
+PRICE_COMPARE_ITEMS: tuple[tuple[str, str], ...] = (
+    ("rice", "大米(元/kg)"),
+    ("pork", "猪肉(元/kg)"),
+    ("eggs", "鸡蛋(元/kg)"),
+    ("vegetables", "蔬菜(元/kg)"),
+    ("cooking_oil", "食用油(元/L)"),
+    ("milk", "牛奶(元/L)"),
+    ("daily_goods", "日用品(元/月)"),
+    ("breakfast", "早餐(元/份)"),
+    ("fast_food_meal", "工作快餐(元/份)"),
+    ("noodle_bowl", "面馆一碗面(元)"),
+    ("restaurant_per_capita", "大众餐馆人均(元)"),
+    ("rent", "房租(元/㎡/月)"),
+)
+
+
+def render_price_purchasing(
+    filtered_df: pd.DataFrame,
+    province_map: dict[str, str],
+) -> None:
+    """城市洞察：物价与购买力洞察（重点品类价格、外卖优惠拆解）。"""
+    widgets.section_title("🛒 物价与购买力洞察", anchor="sec-prices")
+    st.caption(
+        "物价指数按标准生活篮子（食品 46% / 日用品与水电 14% / 大众餐饮 28% / 外卖实付 12%）加权，"
+        "全国中位=100；购买力指数 = 名义收入经当地物价折算后的实际购买力（全国中位=100）。"
+    )
+
+    city_lookup = filtered_df.drop_duplicates(subset="city").set_index("city")
+    city_options = city_lookup.index.tolist()
+    if not city_options:
+        return
+    default_city = "北京" if "北京" in city_options else city_options[0]
+    selected_city = st.selectbox(
+        "选择城市查看其物价与购买力",
+        options=city_options,
+        index=city_options.index(default_city),
+        key="price_city",
+        format_func=_city_label_mapper(province_map),
+    )
+    row = city_lookup.loc[selected_city]
+    median = filtered_df[list(PRICE_COLS)].median(numeric_only=True)
+
+    pct_pp = float((filtered_df["purchasing_power"] <= row["purchasing_power"]).mean() * 100)
+    pct_price = float((filtered_df["price_index"] <= row["price_index"]).mean() * 100)
+
+    k1, k2, k3, k4, k5, k6 = st.columns(6)
+    with k1:
+        widgets.metric_card(
+            "🛒 物价指数", _num_text(row["price_index"], "{:.1f}"),
+            sub=f"全国中位 100 · P{pct_price:.0f}", tone="amber",
+        )
+    with k2:
+        widgets.metric_card(
+            "💪 购买力指数", _num_text(row["purchasing_power"], "{:.0f}"),
+            sub=f"全国中位 100 · P{pct_pp:.0f}", tone="mint",
+        )
+    with k3:
+        widgets.metric_card(
+            "💴 实际购买力收入", _cny_text(row["real_income"]),
+            sub=f"名义年收入 {_cny_text(row['income'])}", tone="sky",
+        )
+    with k4:
+        widgets.metric_card(
+            "🧺 月生活费", _cny_text(row["living_cost"]),
+            sub="食品/日用品/餐饮/外卖（不含房租）", tone="lilac",
+        )
+    list_total = float(
+        row["delivery_dish_price"]
+        + row["delivery_packaging_fee"]
+        + row["delivery_delivery_fee"]
+    )
+    with k5:
+        widgets.metric_card(
+            "🛵 外卖实付均价", _cny_text(row["delivery_effective_price"]),
+            sub=f"原价合计 {_cny_text(list_total)}/单", tone="peach",
+        )
+    with k6:
+        widgets.metric_card(
+            "🎟️ 外卖综合优惠率", _pct_text(row["delivery_coupon_rate"]),
+            sub=f"平均优惠 {_cny_text(row['delivery_coupon_amount'])}/单", tone="rose",
+        )
+
+    widgets.insight_box(
+        f"<strong>🧭 {selected_city} 物价解读：</strong>"
+        f"当地民生消费物价指数 <strong>{_num_text(row['price_index'], '{:.1f}')}</strong>"
+        f"（全国中位=100），名义年收入 {_cny_text(row['income'])}，"
+        f"按当地物价折算后的实际购买力约 <strong>{_cny_text(row['real_income'])}/年</strong>"
+        f"（购买力指数 {_num_text(row['purchasing_power'], '{:.0f}')}）；"
+        f"标准生活篮子月支出约 {_cny_text(row['living_cost'])}。"
+    )
+
+    left, right = st.columns([1.1, 1])
+    with left:
+        labels = [label for key, label in PRICE_COMPARE_ITEMS if key in row.index]
+        city_values = [
+            float(row[key]) for key, _label in PRICE_COMPARE_ITEMS if key in row.index
+        ]
+        ref_values = [
+            float(median.get(key, float("nan")))
+            for key, _label in PRICE_COMPARE_ITEMS if key in row.index
+        ]
+        render_fig(
+            charts.grouped_bar_comparison(
+                labels, city_values, ref_values,
+                city_label=selected_city,
+                reference_label="筛选范围中位",
+                city_color="#4e79a7",
+                title=f"「{selected_city}」主要物价 vs 筛选范围中位",
+                xlabel="价格 / 月支出",
+                fmt="{:,.1f}",
+                figsize=(6.4, 5.4),
+            )
+        )
+    with right:
+        list_total_ref = float(
+            median["delivery_dish_price"]
+            + median["delivery_packaging_fee"]
+            + median["delivery_delivery_fee"]
+        )
+        render_fig(
+            charts.grouped_bar_comparison(
+                ["外卖原价合计", "平均优惠金额", "实付均价"],
+                [
+                    list_total,
+                    float(row["delivery_coupon_amount"]),
+                    float(row["delivery_effective_price"]),
+                ],
+                [
+                    list_total_ref,
+                    float(median["delivery_coupon_amount"]),
+                    float(median["delivery_effective_price"]),
+                ],
+                city_label=selected_city,
+                reference_label="筛选范围中位",
+                city_color="#f59e0b",
+                title=f"「{selected_city}」外卖价格拆解（含优惠）",
+                xlabel="元/单",
+                fmt="{:,.1f}",
+                figsize=(6.4, 4.6),
+            )
+        )
+        st.caption(
+            "口径：单人工作餐外卖套餐；实付 = 菜品原价 + 包装费 + 配送费 − 平均优惠。"
+            "综合优惠率涵盖满减、折扣券、神券、红包、会员券、拼单等促销，"
+            "一线城市标价与配送成本更高，但平台补贴力度也更大。"
+        )
+
+    delivery_rows = [
+        ("菜品原价（元/单）", float(row["delivery_dish_price"]), float(median["delivery_dish_price"]), "{:,.1f}"),
+        ("包装费（元/单）", float(row["delivery_packaging_fee"]), float(median["delivery_packaging_fee"]), "{:,.1f}"),
+        ("配送费（优惠前，元/单）", float(row["delivery_delivery_fee"]), float(median["delivery_delivery_fee"]), "{:,.1f}"),
+        ("原价合计（元/单）", list_total, list_total_ref, "{:,.1f}"),
+        ("综合优惠率", float(row["delivery_coupon_rate"]), float(median["delivery_coupon_rate"]), "{:.0%}"),
+        ("平均优惠金额（元/单）", float(row["delivery_coupon_amount"]), float(median["delivery_coupon_amount"]), "{:,.1f}"),
+        ("实付均价（元/单）", float(row["delivery_effective_price"]), float(median["delivery_effective_price"]), "{:,.1f}"),
+    ]
+    with st.expander("🧾 外卖优惠与餐饮价格明细", expanded=False):
+        delivery_table = pd.DataFrame(
+            {
+                "项目": [item[0] for item in delivery_rows],
+                selected_city: [
+                    fmt.format(city_val) for _label, city_val, _ref, fmt in delivery_rows
+                ],
+                "筛选范围中位": [
+                    fmt.format(ref_val) for _label, _city_val, ref_val, fmt in delivery_rows
+                ],
+            }
+        )
+        st.dataframe(delivery_table, hide_index=True, width="stretch")
+        st.markdown(
+            "**大众餐饮参考：** "
+            f"早餐 {_cny_text(row['breakfast'])}/份 · 工作快餐 {_cny_text(row['fast_food_meal'])}/份 · "
+            f"面馆一碗面 {_cny_text(row['noodle_bowl'])} · 大众餐馆人均 {_cny_text(row['restaurant_per_capita'])}"
+        )
+        st.markdown(
+            "**民生必需品参考：** "
+            f"大米 {_num_text(row['rice'], '{:.1f}')} 元/kg · 面粉 {_num_text(row['flour'], '{:.1f}')} 元/kg · "
+            f"食用油 {_num_text(row['cooking_oil'], '{:.1f}')} 元/L · 猪肉 {_num_text(row['pork'], '{:.1f}')} 元/kg · "
+            f"鸡蛋 {_num_text(row['eggs'], '{:.1f}')} 元/kg · 蔬菜 {_num_text(row['vegetables'], '{:.1f}')} 元/kg · "
+            f"水果 {_num_text(row['fruit'], '{:.1f}')} 元/kg · 牛奶 {_num_text(row['milk'], '{:.1f}')} 元/L · "
+            f"日用品 {_cny_text(row['daily_goods'])}/月 · 水电燃气 {_cny_text(row['utilities'])}/月 · "
+            f"房租 {_num_text(row['rent'], '{:.1f}')} 元/㎡/月"
+        )
+        st.caption(
+            "数据口径：物价为公开价格锚点校准的城市级估算值（详见 data/raw/prices/README.md 与 "
+            "data/metadata.json），用于横向对比与教学演示。"
+        )
+    return
+
 
 def render_city_comparison(
     filtered_df: pd.DataFrame,
@@ -739,42 +1012,52 @@ def _render_city_profile(
         st.info(f"当前筛选范围内没有城市「{profile_city}」的数据。")
         return
     row = city_lookup.loc[profile_city]
-    # 六个指标百分位一次批量 rank（等价于逐列 rank，但只需一次向量化计算）
+    # 八个指标百分位一次批量 rank（等价于逐列 rank，但只需一次向量化计算）
     pct = (
         city_lookup[list(METRIC_COLS)].rank(pct=True) * 100.0
     ).loc[profile_city].astype(float)
 
-    m1, m2, m3, m4, m5, m6 = st.columns(6)
+    row1 = st.columns(4)
+    row2 = st.columns(4)
     profile_cards = [
         ("😊 幸福度", f"{row['happiness']:.1f}", f"领先 {pct['happiness']:.0f}% 城市"),
         ("💰 年收入", f"{row['income'] / 10000:.1f}万", f"领先 {pct['income']:.0f}% 城市"),
         ("🏠 房价", f"{row['house_price']:.0f}", f"领先 {pct['house_price']:.0f}% 城市"),
         ("👥 人口", f"{row['population']:.0f}万", f"领先 {pct['population']:.0f}% 城市"),
-        ("📈 可负担指数", f"{row['value_index']:.2f}", f"领先 {pct['value_index']:.0f}% 城市"),
+        ("🛒 物价指数", f"{row['price_index']:.1f}", f"领先 {pct['price_index']:.0f}% 城市"),
+        ("💪 购买力指数", f"{row['purchasing_power']:.0f}%", f"领先 {pct['purchasing_power']:.0f}% 城市"),
+        ("📈 可负担指数", f"{row['value_index']:.1f}", f"领先 {pct['value_index']:.0f}% 城市"),
         ("🌟 综合宜居分", f"{row['composite_score']:.1f}",
          f"领先 {pct['composite_score']:.0f}% 城市"),
     ]
     for col, (title, value, sub) in zip(
-        (m1, m2, m3, m4, m5, m6), profile_cards
+        [*row1, *row2], profile_cards
     ):
         with col:
             widgets.metric_card(title, value, sub=sub)
 
     col_profile, col_detail = st.columns([1, 1.2])
     with col_profile:
-        render_fig(charts.city_profile_chart(pct, color=main_color, figsize=(6.2, 5.0)))
+        render_fig(charts.city_profile_chart(pct, color=main_color, figsize=(6.2, 5.4)))
     with col_detail:
         st.markdown(
             f"#### 📋 {profile_city} 数据一览（筛选范围：{len(city_lookup)} 个城市）"
         )
         detail = pd.DataFrame({
-            "指标": ["幸福度", "年收入", "房价", "常住人口", "可负担指数", "综合宜居分"],
+            "指标": [
+                "幸福度", "年收入", "房价", "常住人口", "物价指数",
+                "购买力指数", "实际购买力收入", "月生活费", "可负担指数", "综合宜居分",
+            ],
             "本城市": [
                 f"{row['happiness']:.1f}",
                 f"¥{row['income']:,.0f}",
                 f"¥{row['house_price']:,.0f}",
                 f"{row['population']:,.0f} 万",
-                f"{row['value_index']:.2f}",
+                f"{row['price_index']:.1f}",
+                f"{row['purchasing_power']:.0f}",
+                f"¥{row['real_income']:,.0f}",
+                f"¥{row['living_cost']:,.0f}",
+                f"{row['value_index']:.1f}",
                 f"{row['composite_score']:.1f}",
             ],
             "筛选范围均值": [
@@ -782,7 +1065,11 @@ def _render_city_profile(
                 f"¥{stats['income']:,.0f}",
                 f"¥{stats['house_price']:,.0f}",
                 f"{stats['population']:,.0f} 万",
-                f"{stats['value_index']:.2f}",
+                f"{stats['price_index']:.1f}",
+                f"{stats['purchasing_power']:.0f}",
+                f"¥{stats['real_income']:,.0f}",
+                f"¥{stats['living_cost']:,.0f}",
+                f"{stats['value_index']:.1f}",
                 f"{stats['composite_score']:.1f}",
             ],
         })
@@ -820,7 +1107,8 @@ def _render_ai_facts(context: ai_advisor.CityContext) -> None:
     city = context.city
     province = context.province
 
-    c1, c2, c3, c4, c5, c6 = st.columns(6)
+    c1, c2, c3, c4 = st.columns(4)
+    d1, d2, d3, d4 = st.columns(4)
     with c1:
         widgets.metric_card("🏙️ 分析城市", city, sub=province or "—")
     with c2:
@@ -838,7 +1126,17 @@ def _render_ai_facts(context: ai_advisor.CityContext) -> None:
             "🏠 房价", _cny_text(metrics.get("house_price")),
             sub=f"全国 P{_num_text(pcts.get('house_price'), '{:.0f}')}",
         )
-    with c5:
+    with d1:
+        widgets.metric_card(
+            "🛒 物价指数", _num_text(metrics.get("price_index"), "{:.1f}"),
+            sub=f"全国中位 100 · P{_num_text(pcts.get('price_index'), '{:.0f}')}",
+        )
+    with d2:
+        widgets.metric_card(
+            "💪 购买力指数", _num_text(metrics.get("purchasing_power"), "{:.0f}"),
+            sub=f"实际购买力 {_cny_text(metrics.get('real_income'))}/年",
+        )
+    with d3:
         widgets.metric_card(
             "🏗️ 90㎡总价", _cny_text(housing.get("total_price")),
             sub=f"首付30% {_cny_text(housing.get('down_payment'))}",
@@ -855,7 +1153,7 @@ def _render_ai_facts(context: ai_advisor.CityContext) -> None:
         if ratio_value is not None
         else "月收入未填写"
     )
-    with c6:
+    with d4:
         widgets.metric_card(
             "📆 估算月供", _cny_text(housing.get("monthly_payment")),
             sub=f"30年/3.1% · {ratio_text}",
@@ -875,8 +1173,20 @@ def _render_ai_facts(context: ai_advisor.CityContext) -> None:
             ("常住人口（万）", _num_text(metrics.get("population"), "{:,.0f}"),
              _num_text(national.get("population"), "{:,.0f}"),
              f"P{_num_text(pcts.get('population'), '{:.0f}')}"),
-            ("可负担指数", _num_text(metrics.get("value_index"), "{:.2f}"),
-             _num_text(national.get("value_index"), "{:.2f}"),
+            ("物价指数（全国中位=100）", _num_text(metrics.get("price_index"), "{:.1f}"),
+             _num_text(national.get("price_index"), "{:.1f}"),
+             f"P{_num_text(pcts.get('price_index'), '{:.0f}')}"),
+            ("购买力指数（全国中位=100）", _num_text(metrics.get("purchasing_power"), "{:.0f}"),
+             _num_text(national.get("purchasing_power"), "{:.0f}"),
+             f"P{_num_text(pcts.get('purchasing_power'), '{:.0f}')}"),
+            ("实际购买力收入（元/年）", _cny_text(metrics.get("real_income")),
+             _cny_text(national.get("real_income")),
+             f"P{_num_text(pcts.get('real_income'), '{:.0f}')}"),
+            ("标准生活篮子（元/月）", _cny_text(metrics.get("living_cost")),
+             _cny_text(national.get("living_cost")),
+             f"P{_num_text(pcts.get('living_cost'), '{:.0f}')}"),
+            ("可负担指数（0-100）", _num_text(metrics.get("value_index"), "{:.1f}"),
+             _num_text(national.get("value_index"), "{:.1f}"),
              f"P{_num_text(pcts.get('value_index'), '{:.0f}')}"),
             ("综合宜居分", _num_text(metrics.get("composite_score"), "{:.1f}"),
              _num_text(national.get("composite_score"), "{:.1f}"),
@@ -887,7 +1197,40 @@ def _render_ai_facts(context: ai_advisor.CityContext) -> None:
             hide_index=True,
             width="stretch",
         )
-        st.caption("月供按 90㎡、首付 30%、30 年、年利率 3.1% 估算。")
+        st.caption("月供按 90㎡、首付 30%、30 年、年利率 3.1% 估算；物价为城市级估算口径。")
+
+    prices = facts.get("prices") or {}
+    national_prices = facts.get("national_prices") or {}
+    if prices:
+        with st.expander("🛒 本地物价与外卖优惠（估算口径）", expanded=False):
+            price_items = [
+                ("大米（元/kg）", "rice", "{:,.1f}"),
+                ("猪肉（元/kg）", "pork", "{:,.1f}"),
+                ("蔬菜（元/kg）", "vegetables", "{:,.1f}"),
+                ("食用油（元/L）", "cooking_oil", "{:,.1f}"),
+                ("日用品（元/月）", "daily_goods", "{:,.0f}"),
+                ("房租（元/㎡/月）", "rent", "{:,.1f}"),
+                ("早餐（元/份）", "breakfast", "{:,.1f}"),
+                ("工作快餐（元/份）", "fast_food_meal", "{:,.1f}"),
+                ("面馆一碗面（元）", "noodle_bowl", "{:,.1f}"),
+                ("大众餐馆人均（元）", "restaurant_per_capita", "{:,.1f}"),
+                ("外卖菜品原价（元/单）", "delivery_dish_price", "{:,.1f}"),
+                ("外卖包装费（元/单）", "delivery_packaging_fee", "{:,.1f}"),
+                ("外卖配送费（元/单）", "delivery_delivery_fee", "{:,.1f}"),
+                ("外卖综合优惠率", "delivery_coupon_rate", "{:.0%}"),
+                ("外卖平均优惠（元/单）", "delivery_coupon_amount", "{:,.1f}"),
+                ("外卖实付均价（元/单）", "delivery_effective_price", "{:,.1f}"),
+            ]
+            price_rows = [
+                {
+                    "项目": label,
+                    city: fmt.format(float(prices.get(key) or 0.0)),
+                    "全国中位": fmt.format(float(national_prices.get(key) or 0.0)),
+                }
+                for label, key, fmt in price_items
+                if prices.get(key) is not None
+            ]
+            st.dataframe(pd.DataFrame(price_rows), hide_index=True, width="stretch")
 
     alternatives = facts.get("alternatives") or []
     if alternatives:
@@ -899,7 +1242,9 @@ def _render_ai_facts(context: ai_advisor.CityContext) -> None:
                 "房价(元/㎡)": _num_text(item.get("house_price"), "{:,.0f}"),
                 "年收入": _num_text(item.get("income"), "{:,.0f}"),
                 "幸福度": _num_text(item.get("happiness"), "{:.1f}"),
-                "可负担指数": _num_text(item.get("value_index"), "{:.2f}"),
+                "物价指数": _num_text(item.get("price_index"), "{:.1f}"),
+                "购买力指数": _num_text(item.get("purchasing_power"), "{:.0f}"),
+                "可负担指数": _num_text(item.get("value_index"), "{:.1f}"),
                 "90㎡月供": _num_text(item.get("monthly_mortgage"), "{:,.0f}"),
             }
             for item in alternatives
@@ -1443,22 +1788,99 @@ def render_happiness_ranking(
             _styled_table(
                 top_n_happy.sort_values("happiness", ascending=False),
                 ["city", "province", "happiness", "income", "house_price",
-                 "value_index", "composite_score"],
+                 "price_index", "purchasing_power", "value_index", "composite_score"],
             ),
             # 表格高度随条目数增长，与左侧条形图高度大致对齐（上限 560px 防止过长）
             height=int(min(560, max(320, len(top_n_happy) * 30 + 80))),
         )
 
 
+def render_purchasing_power_ranking(
+    filtered_df: pd.DataFrame, main_color: str
+) -> None:
+    """城市排行：购买力指数排名（收入 ÷ 物价水平）。"""
+    widgets.section_title("💪 城市购买力排行", anchor="sec-purchasing")
+    st.caption(
+        "购买力指数 = 名义年收入按当地物价水平折算后的实际购买力（全国中位=100）；"
+        "数值越高，代表同样的收入在当地能买到更多商品与服务。"
+    )
+
+    chart_col, table_col = st.columns([1.5, 1])
+    with chart_col:
+        direction = st.radio(
+            "查看方向", ["Top N（最高）", "Bottom N（最低）"],
+            horizontal=True, key="pp_dir",
+        )
+        n_cities = widgets.top_n_slider("pp_n", len(filtered_df))
+        ascending = direction.startswith("Bottom")
+        top = analysis.top_n(
+            filtered_df, "purchasing_power", n_cities, ascending=ascending
+        )
+        chart_data = top.sort_values("purchasing_power", ascending=True)
+        fig = charts.barh_ranking(
+            chart_data, "purchasing_power",
+            color="#10b981",
+            title=f"购买力指数 {'Top' if not ascending else 'Bottom'} {n_cities} 城市",
+            xlabel=METRIC_UNITS["purchasing_power"],
+            fmt="{:,.0f}",
+            figsize=_half_column_figsize(len(chart_data)),
+        )
+        render_fig(fig)
+
+    with table_col:
+        direction_label = "Bottom" if ascending else "Top"
+        st.markdown(f"#### 📋 购买力排名表（{direction_label} {n_cities}）")
+        st.dataframe(
+            _styled_table(
+                top.sort_values("purchasing_power", ascending=False),
+                ["city", "province", "income", "price_index", "purchasing_power",
+                 "real_income", "living_cost", "value_index"],
+                gradient_col="购买力指数",
+                cmap="Greens",
+            ),
+            height=int(min(560, max(320, len(top) * 30 + 80))),
+        )
+
+    if len(filtered_df) >= 2 and "purchasing_power" in filtered_df.columns:
+        best = filtered_df.sort_values("purchasing_power", ascending=False).iloc[0]
+        worst = filtered_df.sort_values("purchasing_power").iloc[0]
+        widgets.insight_box(
+            "<strong>💪 购买力洞察：</strong> "
+            f"筛选范围内购买力最高的是 <strong>{best['city']}</strong>"
+            f"（指数 {best['purchasing_power']:.0f}，物价指数 {best['price_index']:.1f}）；"
+            f"最低的是 <strong>{worst['city']}</strong>"
+            f"（指数 {worst['purchasing_power']:.0f}，物价指数 {worst['price_index']:.1f}）。"
+            "名义收入高的城市未必购买力强，物价折算后的实际收入更能反映“钱经不经花”。"
+        )
+
+
 def render_affordability(filtered_df: pd.DataFrame, main_color: str) -> None:
-    """城市排行：住房可负担性指数分析。"""
-    widgets.section_title("🏠 住房可负担性指数分析", anchor="sec-affordability")
-    st.caption("可负担指数 = 年收入 ÷ 房价（元/㎡），数值越高代表住房压力越小。")
+    """城市排行：综合可负担性指数分析（购买力改进版）。"""
+    widgets.section_title("🏠 综合可负担性指数分析", anchor="sec-affordability")
+    st.caption(
+        "可负担指数（0-100）= 住房可负担 50% + 生活成本可负担 20% + 购买力 30%；"
+        "数值越高代表在当地生活与置业的综合压力越小。"
+    )
+    with st.expander("📖 综合可负担指数的计算方法与权威口径", expanded=False):
+        st.markdown(
+            "**综合可负担指数（0-100）** 由三个可解释维度加权构成：\n"
+            "1. **住房可负担得分（50%）**：购房情景为 90㎡、首付 30%、30 年等额本息、年利率 3.1%，"
+            "计算月供收入比；租房情景为 60㎡ 普通整租，计算租金收入比；两者按 60% / 40% 组合。"
+            "以美国住房和城市发展部（HUD）「住房支出不超过收入 30%」为满分线，超出后按 "
+            "`2^(-(住房负担/0.3 − 1))` 衰减。\n"
+            "2. **生活成本可负担得分（20%）**：标准生活篮子（大米/面粉/食用油/猪肉/鸡蛋/蔬菜/水果/牛奶、"
+            "日用品、水电燃气、大众餐饮、外卖实付）年支出占收入比；该比例 ≤30% 得满分、≥70% 得 0 分，"
+            "中间线性评分。\n"
+            "3. **购买力得分（30%）**：购买力指数 = 名义年收入按当地民生消费物价指数折算后的实际购买力"
+            "（全国中位=100），购买力指数达到 150 得满分。\n\n"
+            "> 与旧口径「年收入 ÷ 房价（元/㎡）」相比，新指数同时考虑购房月供、租金、日常物价与实际购买力，"
+            "避免只看单价、不考虑贷款年限与生活开支的偏差；口径与 AI 顾问、就业推荐中的购房测算保持一致。"
+        )
 
     aff_col1, aff_col2 = st.columns(2)
 
     with aff_col1:
-        st.markdown("### 📊 可负担指数城市排名")
+        st.markdown("### 📊 综合可负担指数城市排名")
         n_value = widgets.top_n_slider("value_n", len(filtered_df))
         top_n_value = analysis.top_n(filtered_df, "value_index", n_value)
         chart_data = top_n_value.sort_values("value_index", ascending=True)
@@ -1466,9 +1888,9 @@ def render_affordability(filtered_df: pd.DataFrame, main_color: str) -> None:
         fig = charts.barh_ranking(
             chart_data, "value_index",
             color="#f59e0b",
-            title=f"住房可负担性 Top {n_value} 城市",
+            title=f"综合可负担性 Top {n_value} 城市",
             xlabel=METRIC_UNITS["value_index"],
-            fmt="{:.2f}",
+            fmt="{:,.1f}",
             figsize=_half_column_figsize(len(chart_data)),
         )
         render_fig(fig)
@@ -1482,16 +1904,32 @@ def render_affordability(filtered_df: pd.DataFrame, main_color: str) -> None:
         )
         render_fig(fig)
 
+    st.markdown("#### 🧩 可负担性构成拆解（购买力 + 住房 + 生活成本）")
+    breakdown = analysis.top_n(filtered_df, "value_index", 20)
+    st.dataframe(
+        _styled_table(
+            breakdown,
+            ["city", "province", "housing_score", "living_score",
+             "purchasing_power_score", "value_index", "mortgage_burden",
+             "rent_burden", "living_cost_ratio", "price_index", "purchasing_power"],
+            gradient_col="可负担指数",
+            cmap="RdYlGn",
+        ),
+        width="stretch",
+        height=int(min(720, max(300, len(breakdown) * 32 + 80))),
+    )
+
+
 def render_top20(filtered_df: pd.DataFrame) -> None:
-    """城市排行：可负担指数 TOP 20 明细（表格，避免与上方排名图重复）。"""
-    widgets.section_title("🏆 可负担指数 TOP 20 明细", anchor="sec-top20")
+    """城市排行：综合可负担指数 TOP 20 明细（表格，避免与上方排名图重复）。"""
+    widgets.section_title("🏆 综合可负担指数 TOP 20 明细", anchor="sec-top20")
 
     top20 = analysis.top_n(filtered_df, "value_index", 20)
     st.dataframe(
         _styled_table(
             top20,
             ["city", "province", "happiness", "income", "house_price",
-             "value_index", "composite_score"],
+             "price_index", "purchasing_power", "value_index", "composite_score"],
             gradient_col="可负担指数",
             cmap="Greens",
         ),
@@ -1506,10 +1944,13 @@ def render_outliers(filtered_df: pd.DataFrame, main_color: str) -> None:
 
     outlier_happy_mask = analysis.detect_outliers(filtered_df["happiness"])
     outlier_value_mask = analysis.detect_outliers(filtered_df["value_index"])
-    combined_mask = outlier_happy_mask | outlier_value_mask
+    outlier_pp_mask = analysis.detect_outliers(filtered_df["purchasing_power"])
+    combined_mask = outlier_happy_mask | outlier_value_mask | outlier_pp_mask
     outlier_df = filtered_df.loc[combined_mask]
 
-    st.caption(f"共识别出 {len(outlier_df)} 个异常值城市。")
+    st.caption(
+        f"共识别出 {len(outlier_df)} 个异常值城市（幸福度 / 可负担指数 / 购买力指数）。"
+    )
 
     out_col1, out_col2 = st.columns(2)
     with out_col1:
@@ -1517,8 +1958,8 @@ def render_outliers(filtered_df: pd.DataFrame, main_color: str) -> None:
             filtered_df, "happiness", "value_index", combined_mask,
             color=main_color,
             xlabel="幸福度指数",
-            ylabel="可负担指数",
-            title="幸福度 vs 可负担指数（红色为异常值）",
+            ylabel="综合可负担指数（0-100）",
+            title="幸福度 vs 综合可负担指数（红色为异常值）",
             figsize=(6.2, 5.0),
         )
         render_fig(fig)
@@ -1530,7 +1971,7 @@ def render_outliers(filtered_df: pd.DataFrame, main_color: str) -> None:
                 _styled_table(
                     outlier_df,
                     ["city", "province", "happiness", "income", "house_price",
-                     "value_index", "composite_score"],
+                     "price_index", "purchasing_power", "value_index", "composite_score"],
                     gradient_col="可负担指数",
                     cmap="RdBu_r",
                 ),
@@ -1541,7 +1982,8 @@ def render_outliers(filtered_df: pd.DataFrame, main_color: str) -> None:
 
     with st.expander("📖 异常值检测方法说明"):
         st.markdown(
-            "IQR 方法：超出 Q1 − 1.5×IQR 至 Q3 + 1.5×IQR 范围的样本视为异常值。"
+            "IQR 方法：超出 Q1 − 1.5×IQR 至 Q3 + 1.5×IQR 范围的样本视为异常值；"
+            "本页对幸福度、综合可负担指数与购买力指数分别检测后取并集。"
         )
 
 
@@ -1911,12 +2353,13 @@ CITY_RANK_LABELS: dict[str, str] = {
     "matched_industries": "匹配产业数", "avg_salary": "平均月薪(元)",
     "category_mix": "覆盖行业大类", "happiness": "幸福度",
     "house_price": "房价(元/㎡)", "value_index": "可负担指数",
-    "composite_score": "综合宜居分",
+    "composite_score": "综合宜居分", "price_index": "物价指数",
+    "purchasing_power": "购买力指数",
 }
 CITY_RANK_FORMAT: dict[str, str] = {
     "匹配度": "{:.1f}", "匹配产业数": "{:,.0f}", "平均月薪(元)": "{:,.0f}",
-    "幸福度": "{:.1f}", "房价(元/㎡)": "{:,.0f}", "可负担指数": "{:.2f}",
-    "综合宜居分": "{:.1f}",
+    "幸福度": "{:.1f}", "房价(元/㎡)": "{:,.0f}", "可负担指数": "{:.1f}",
+    "综合宜居分": "{:.1f}", "物价指数": "{:.1f}", "购买力指数": "{:.0f}",
 }
 # 行业大类汇总表列名 / 格式映射
 CATEGORY_LABELS: dict[str, str] = {
@@ -2145,64 +2588,98 @@ def _render_career_skill_map(
 def render_province_aggregate(
     filtered_df: pd.DataFrame, main_color: str
 ) -> pd.DataFrame:
-    """地图与数据：省份维度聚合分析，返回省份聚合表供末节 Tab 复用。"""
+    """地图与数据：省份维度聚合分析（含物价与购买力），返回省份聚合表供末节复用。"""
     widgets.section_title("🗺️ 省份维度聚合分析", anchor="sec-province")
 
     province_agg = analysis.aggregate_by_province(filtered_df)
 
-    prov_col1, prov_col2 = st.columns(2)
-
-    with prov_col1:
+    prov_row1_a, prov_row1_b = st.columns(2)
+    with prov_row1_a:
         st.markdown("### 各省平均幸福度排名")
         top_provinces = province_agg.head(15).sort_values("平均幸福度")
-
-        fig = charts.barh_ranking(
-            top_provinces, "平均幸福度",
-            label_col="省份",
-            color=main_color,
-            title="平均幸福度 Top 15 省份",
-            xlabel="平均幸福度",
-            fmt="{:.1f}",
-            figsize=_half_column_figsize(len(top_provinces)),
+        render_fig(
+            charts.barh_ranking(
+                top_provinces, "平均幸福度",
+                label_col="省份", color=main_color,
+                title="平均幸福度 Top 15 省份", xlabel="平均幸福度",
+                fmt="{:.1f}", figsize=_half_column_figsize(len(top_provinces)),
+            )
         )
-        render_fig(fig)
-
-    with prov_col2:
+    with prov_row1_b:
         st.markdown("### 各省平均可负担指数")
-        province_value = province_agg.sort_values(
-            "平均可负担指数", ascending=False
-        ).head(15).sort_values("平均可负担指数")
-
-        fig = charts.barh_ranking(
-            province_value, "平均可负担指数",
-            label_col="省份",
-            color="#f59e0b",
-            title="平均可负担指数 Top 15 省份",
-            xlabel="平均可负担指数",
-            fmt="{:.2f}",
-            figsize=_half_column_figsize(len(province_value)),
+        province_value = (
+            province_agg.sort_values("平均可负担指数", ascending=False)
+            .head(15).sort_values("平均可负担指数")
         )
-        render_fig(fig)
+        render_fig(
+            charts.barh_ranking(
+                province_value, "平均可负担指数",
+                label_col="省份", color="#f59e0b",
+                title="平均综合可负担指数 Top 15 省份",
+                xlabel="综合可负担指数（0-100）", fmt="{:.1f}",
+                figsize=_half_column_figsize(len(province_value)),
+            )
+        )
+
+    prov_row2_a, prov_row2_b = st.columns(2)
+    with prov_row2_a:
+        st.markdown("### 各省平均物价指数")
+        province_price = (
+            province_agg.sort_values("平均物价指数", ascending=False)
+            .head(15).sort_values("平均物价指数")
+        )
+        render_fig(
+            charts.barh_ranking(
+                province_price, "平均物价指数",
+                label_col="省份", color="#ef4444",
+                title="平均物价指数 Top 15 省份（全国中位=100）",
+                xlabel="民生消费物价指数", fmt="{:.1f}",
+                figsize=_half_column_figsize(len(province_price)),
+            )
+        )
+    with prov_row2_b:
+        st.markdown("### 各省平均购买力指数")
+        province_pp = (
+            province_agg.sort_values("平均购买力指数", ascending=False)
+            .head(15).sort_values("平均购买力指数")
+        )
+        render_fig(
+            charts.barh_ranking(
+                province_pp, "平均购买力指数",
+                label_col="省份", color="#10b981",
+                title="平均购买力指数 Top 15 省份（全国中位=100）",
+                xlabel="购买力指数", fmt="{:,.0f}",
+                figsize=_half_column_figsize(len(province_pp)),
+            )
+        )
 
     prov_table1, prov_table2 = st.columns(2)
     with prov_table1:
-        prov_show = province_agg[["省份", "平均幸福度", "城市数量"]].copy()
+        prov_show = province_agg[
+            ["省份", "平均幸福度", "平均物价指数", "平均购买力指数", "城市数量"]
+        ].copy()
         prov_show.index = range(1, len(prov_show) + 1)
         st.dataframe(
-            widgets.fmt_table(prov_show, {"平均幸福度": "{:.1f}"}),
+            widgets.fmt_table(
+                prov_show,
+                {"平均幸福度": "{:.1f}", "平均物价指数": "{:.1f}",
+                 "平均购买力指数": "{:.0f}", "城市数量": "{:,.0f}"},
+            ),
             height=420,
             width="stretch",
         )
     with prov_table2:
         prov_show2 = province_agg[
-            ["省份", "平均收入", "平均房价", "平均可负担指数", "城市数量"]
+            ["省份", "平均收入", "平均房价", "平均实际购买力收入",
+             "平均月生活费", "平均可负担指数", "城市数量"]
         ].copy()
         prov_show2.index = range(1, len(prov_show2) + 1)
         st.dataframe(
             widgets.fmt_table(
                 prov_show2,
                 {"平均收入": "{:,.0f}", "平均房价": "{:,.0f}",
-                 "平均可负担指数": "{:.2f}"},
+                 "平均实际购买力收入": "{:,.0f}", "平均月生活费": "{:,.0f}",
+                 "平均可负担指数": "{:.1f}", "城市数量": "{:,.0f}"},
                 gradient_col="平均可负担指数",
                 cmap="Greens",
             ),
@@ -2221,10 +2698,12 @@ def render_maps() -> None:
         st.markdown("### 中国各省市宜居度地图")
         render_map("中国各省市宜居度地图.html", "宜居度地图文件未找到")
     with map_col2:
-        st.markdown("### Top50 城市生活价值指数分布")
+        st.markdown("### Top50 城市综合可负担指数分布")
         render_map(
-            "Top50的中国城市生活价值指数分布.html", "城市价值指数地图文件未找到"
+            "Top50的中国城市生活价值指数分布.html", "综合可负担指数地图文件未找到"
         )
+    st.markdown("### Top50 城市购买力指数分布")
+    render_map("中国城市购买力指数分布.html", "购买力指数地图文件未找到")
 
 def render_data_browser(
     filtered_df: pd.DataFrame,
@@ -2236,13 +2715,17 @@ def render_data_browser(
     """地图与数据：完整数据浏览与数据质量报告。"""
     widgets.section_title("📋 数据浏览与导出", anchor="sec-data")
 
-    tab1, tab2, tab3 = st.tabs(["🏙️ 城市明细数据", "🗺️ 省份聚合数据", "✅ 数据质量报告"])
+    tab1, tab2, tab3, tab4 = st.tabs(
+        ["🏙️ 城市明细数据", "🛒 物价与购买力明细", "🗺️ 省份聚合数据", "✅ 数据质量报告"]
+    )
 
     with tab1:
-        city_display = filtered_df[
-            ["city", "province", "happiness", "income", "house_price",
-             "population", "value_index", "composite_score"]
-        ].copy()
+        city_columns = [
+            "city", "province", "happiness", "income", "house_price",
+            "population", "price_index", "purchasing_power", "real_income",
+            "living_cost", "value_index", "composite_score",
+        ]
+        city_display = filtered_df[city_columns].copy()
         city_display.columns = [COLUMN_LABELS[c] for c in city_display.columns]
         city_display = city_display.sort_values(
             "可负担指数", ascending=False
@@ -2254,7 +2737,9 @@ def render_data_browser(
                 city_display,
                 {"年收入": "{:,.0f}", "房价(元/㎡)": "{:,.0f}",
                  "常住人口(万)": "{:,.0f}", "幸福度": "{:.1f}",
-                 "可负担指数": "{:.2f}", "综合宜居分": "{:.1f}"},
+                 "物价指数": "{:.1f}", "购买力指数": "{:.0f}",
+                 "实际购买力收入": "{:,.0f}", "月生活费(元)": "{:,.0f}",
+                 "可负担指数": "{:.1f}", "综合宜居分": "{:.1f}"},
                 gradient_col="可负担指数",
                 cmap="YlOrRd",
             ),
@@ -2296,12 +2781,46 @@ def render_data_browser(
             )
 
     with tab2:
+        st.markdown("#### 🛒 物价明细（民生必需品 / 大众餐饮 / 外卖）")
+        price_display = filtered_df[["city", "province", *PRICE_COLS]].copy()
+        price_display = price_display.sort_values("city").reset_index(drop=True)
+        price_display.columns = [COLUMN_LABELS[c] for c in price_display.columns]
+        price_display.index = range(1, len(price_display) + 1)
+        price_format = {
+            COLUMN_LABELS["delivery_coupon_rate"]: "{:.0%}",
+            **{
+                COLUMN_LABELS[key]: "{:,.1f}"
+                for key in PRICE_COLS if key != "delivery_coupon_rate"
+            },
+        }
+        st.dataframe(
+            widgets.fmt_table(
+                price_display, price_format,
+                gradient_col=COLUMN_LABELS["rice"], cmap="YlOrRd",
+            ),
+            height=520,
+            width="stretch",
+        )
+        st.download_button(
+            "📥 下载物价明细（CSV）",
+            data=price_display.to_csv(index=False).encode("utf-8-sig"),
+            file_name="中国城市物价明细数据.csv",
+            mime="text/csv",
+        )
+        st.caption(
+            "口径：民生必需品为零售均价；外卖为单人工作餐套餐原价、包装费、配送费、"
+            "综合优惠率（含满减/折扣券/红包/会员券）与实付均价；详见 data/metadata.json。"
+        )
+
+    with tab3:
         st.dataframe(
             widgets.fmt_table(
                 province_agg,
-                {"平均幸福度": "{:.1f}", "平均收入": "{:,.0f}", "平均房价": "{:,.0f}",
-                 "常住人口": "{:,.0f}", "平均可负担指数": "{:.2f}",
-                 "平均综合宜居分": "{:.1f}"},
+                {"平均幸福度": "{:.1f}", "平均物价指数": "{:.1f}",
+                 "平均购买力指数": "{:.0f}", "平均收入": "{:,.0f}",
+                 "平均房价": "{:,.0f}", "平均实际购买力收入": "{:,.0f}",
+                 "平均月生活费": "{:,.0f}", "常住人口": "{:,.0f}",
+                 "平均可负担指数": "{:.1f}", "平均综合宜居分": "{:.1f}"},
                 gradient_col="平均幸福度",
                 cmap="RdYlGn",
             ),
@@ -2309,9 +2828,64 @@ def render_data_browser(
             width="stretch",
         )
 
-    with tab3:
+    with tab4:
         render_quality_report(quality, metadata)
+        _render_price_quality(filtered_df)
         _render_industry_quality(industry_df)
+
+
+def _render_price_quality(df: pd.DataFrame) -> None:
+    """数据质量报告 Tab 内：物价数据集覆盖度与关键价格摘要。"""
+    if df is None or df.empty or "price_index" not in df.columns:
+        st.info("暂无物价数据。")
+        return
+    st.markdown("#### 🛒 物价数据集概览")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("覆盖城市", int(df["city"].nunique()))
+    c2.metric("物价指数中位数", f"{df['price_index'].median():.1f}")
+    c3.metric("购买力指数中位数", f"{df['purchasing_power'].median():.0f}")
+    c4.metric("外卖实付均价中位数", f"¥{df['delivery_effective_price'].median():,.1f}/单")
+    delivery_total = (
+        df["delivery_dish_price"] + df["delivery_packaging_fee"] + df["delivery_delivery_fee"]
+    )
+    rows = [
+        ("大米(元/kg)", df["rice"]),
+        ("面粉(元/kg)", df["flour"]),
+        ("食用油(元/L)", df["cooking_oil"]),
+        ("猪肉(元/kg)", df["pork"]),
+        ("鸡蛋(元/kg)", df["eggs"]),
+        ("蔬菜(元/kg)", df["vegetables"]),
+        ("水果(元/kg)", df["fruit"]),
+        ("日用品(元/月)", df["daily_goods"]),
+        ("房租(元/㎡/月)", df["rent"]),
+        ("工作快餐(元/份)", df["fast_food_meal"]),
+        ("大众餐馆人均(元)", df["restaurant_per_capita"]),
+        ("外卖原价合计(元/单)", delivery_total),
+        ("外卖综合优惠率", df["delivery_coupon_rate"]),
+        ("外卖实付均价(元/单)", df["delivery_effective_price"]),
+    ]
+    summary = pd.DataFrame(
+        [
+            {
+                "品类": label,
+                "中位数": float(series.median()),
+                "最低": float(series.min()),
+                "最高": float(series.max()),
+            }
+            for label, series in rows
+        ]
+    )
+    st.dataframe(
+        widgets.fmt_table(
+            summary,
+            {"中位数": "{:,.2f}", "最低": "{:,.2f}", "最高": "{:,.2f}"},
+        ),
+        hide_index=True,
+        width="stretch",
+    )
+    st.caption(
+        "物价为公开价格锚点校准的城市级估算值；外卖综合优惠率含满减、折扣券、红包、会员券等促销。"
+    )
 
 
 def _render_industry_quality(industry_df: pd.DataFrame | None) -> None:
@@ -2412,6 +2986,10 @@ with st.sidebar:
         population_range = widgets.range_slider(
             "常住人口范围（万人）", df["population"], 10, key="r_pop", to_int=True
         )
+        purchasing_power_range = widgets.range_slider(
+            "购买力指数范围（全国中位=100）", df["purchasing_power"], 5,
+            key="r_pp", to_int=True,
+        )
 
     with st.expander("🎨 显示设置", expanded=False):
         chart_theme = st.selectbox(
@@ -2438,6 +3016,7 @@ mask &= df["happiness"].between(*happiness_range)
 mask &= df["income"].between(*income_range)
 mask &= df["house_price"].between(*house_range)
 mask &= df["population"].between(*population_range)
+mask &= df["purchasing_power"].between(*purchasing_power_range)
 filtered_df = df.loc[mask].copy()
 
 if filtered_df.empty:
@@ -2457,7 +3036,7 @@ st.markdown(
     f"</div>"
     f'<div class="hero-eyebrow">01 · City Living Index · {DATA_REF_YEAR}</div>'
     f'<h1 class="main-header"><span class="hero-emoji">🏙️</span> {APP_NAME}</h1>'
-    f'<p class="hero-sub">收入、房价、人口与幸福度数据全景对比 · '
+    f'<p class="hero-sub">收入、物价、购买力、房价、人口与幸福度数据全景对比 · '
     f"当前筛选 {len(filtered_df)} 个城市</p>"
     f'<div class="hero-chips">'
     f'<span class="hero-chip">🏙️ {len(df)} 个城市</span>'
@@ -2474,7 +3053,7 @@ if stats["population_sum"] > 0:
 else:
     total_pop_text = "人口数据缺失"
 
-c1, c2, c3, c4, c5 = st.columns(5)
+c1, c2, c3, c4, c5, c6, c7 = st.columns(7)
 with c1:
     widgets.metric_card(
         "📋 城市总数", f"{len(filtered_df)}",
@@ -2491,8 +3070,20 @@ with c4:
     widgets.metric_card("🏠 平均房价", f"¥{stats['house_price']:.0f}",
                         sub="筛选范围均值（元/㎡）", tone="peach")
 with c5:
-    widgets.metric_card("📈 可负担指数", f"{stats['value_index']:.2f}",
-                        sub="年收入 ÷ 房价", tone="mint")
+    widgets.metric_card(
+        "🛒 平均物价指数", f"{stats['price_index']:.1f}",
+        sub=f"全国中位=100 · 月生活费 {_cny_text(stats['living_cost'])}",
+        tone="lilac",
+    )
+with c6:
+    widgets.metric_card(
+        "💪 平均购买力", f"{stats['purchasing_power']:.0f}",
+        sub=f"实际购买力收入 {_cny_text(stats['real_income'])}/年",
+        tone="blue",
+    )
+with c7:
+    widgets.metric_card("📈 综合可负担指数", f"{stats['value_index']:.1f}",
+                        sub="0-100 · 住房+生活成本+购买力", tone="mint")
 
 # ---------------- 模块渲染（顺序即页面展示顺序） ----------------
 province_map = df.set_index("city")["province"].to_dict()
@@ -2502,21 +3093,23 @@ province_map = df.set_index("city")["province"].to_dict()
 # 由 module_header 渲染在标题上方；图案语言不同，但线宽、徽章与流光一致。
 widgets.module_header(
     "02", "📈 城市洞察",
-    "指标之间的关联关系，以及多城市对比与单城市画像",
+    "指标关联、物价与购买力洞察、多城市对比与单城市画像",
     anchor="sec-insight",
     divider="aurora",
 )
 render_association(filtered_df, main_color)
+render_price_purchasing(filtered_df, province_map)
 render_city_comparison(filtered_df, main_color, province_map, stats)
 
 # 模块 03：城市排行
 widgets.module_header(
     "03", "🏆 城市排行",
-    "幸福度、住房可负担性、TOP 20 明细与异常值一览",
+    "幸福度、购买力、综合可负担性、TOP 20 明细与异常值一览",
     anchor="sec-ranking",
     divider="ripple",
 )
 render_happiness_ranking(filtered_df, main_color)
+render_purchasing_power_ranking(filtered_df, main_color)
 render_affordability(filtered_df, main_color)
 render_top20(filtered_df)
 render_outliers(filtered_df, main_color)
@@ -2527,7 +3120,7 @@ render_forecast(df, main_color, province_map)
 # 模块 05：决策建议
 widgets.module_header(
     "05", "🧭 决策建议",
-    "结合生活成本与产业数据，给出可解释的 AI 解读与就业推荐",
+    "结合物价、购买力、生活成本与产业数据，给出可解释的 AI 解读与就业推荐",
     anchor="sec-advice",
     divider="constellation",
 )
@@ -2537,7 +3130,7 @@ render_career_guidance(filtered_df, industry_df, main_color, province_map)
 # 模块 06：地图与数据
 widgets.module_header(
     "06", "🗺️ 地图与数据",
-    "省份聚合、地理分布地图与完整数据导出",
+    "省份聚合（含物价与购买力）、地理分布地图与完整数据导出",
     anchor="sec-geo",
     divider="arch",
 )

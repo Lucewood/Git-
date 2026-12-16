@@ -40,21 +40,41 @@ def detect_outliers(series: pd.Series, k: float = 1.5) -> pd.Series:
 
 
 def aggregate_by_province(df: pd.DataFrame) -> pd.DataFrame:
-    """按省份聚合各指标均值与城市数量，按平均幸福度降序返回。"""
-    agg = (
-        df.groupby("province", as_index=False)
-        .agg(
-            happiness=("happiness", "mean"),
-            income=("income", "mean"),
-            house_price=("house_price", "mean"),
-            population=("population", "sum"),
-            value_index=("value_index", "mean"),
-            composite_score=("composite_score", "mean"),
-            city_count=("city", "count"),
-        )
-    )
+    """按省份聚合各指标均值与城市数量，按平均幸福度降序返回。
+
+    聚合列覆盖原始指标、物价指数、购买力指数与综合可负担指数；对缺失列
+    以 NaN 兜底（兼容最小测试样本 / 旧版数据），不会因缺列抛 KeyError。
+    """
+    spec: dict[str, tuple[str, str]] = {
+        "happiness": ("happiness", "mean"),
+        "income": ("income", "mean"),
+        "house_price": ("house_price", "mean"),
+        "population": ("population", "sum"),
+        "value_index": ("value_index", "mean"),
+        "composite_score": ("composite_score", "mean"),
+        "price_index": ("price_index", "mean"),
+        "purchasing_power": ("purchasing_power", "mean"),
+        "real_income": ("real_income", "mean"),
+        "living_cost": ("living_cost", "mean"),
+        "city_count": ("city", "count"),
+    }
+    available: dict[str, tuple[str, str]] = {
+        name: agg for name, agg in spec.items() if agg[0] in df.columns
+    }
+    agg = df.groupby("province", as_index=False).agg(**available)
+    for name in spec:
+        if name not in agg.columns:
+            agg[name] = np.nan
+    agg = agg[
+        [
+            "province", "happiness", "price_index", "purchasing_power",
+            "real_income", "living_cost", "income", "house_price", "population",
+            "value_index", "composite_score", "city_count",
+        ]
+    ]
     agg.columns = [
-        "省份", "平均幸福度", "平均收入", "平均房价",
+        "省份", "平均幸福度", "平均物价指数", "平均购买力指数",
+        "平均实际购买力收入", "平均月生活费", "平均收入", "平均房价",
         "常住人口", "平均可负担指数", "平均综合宜居分", "城市数量",
     ]
     return agg.sort_values("平均幸福度", ascending=False).reset_index(drop=True)

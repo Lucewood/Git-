@@ -29,10 +29,92 @@ DATA_REF_YEAR = 2024
 
 # 原始指标列（来自 CSV）
 NUMERIC_COLS: tuple[str, ...] = ("happiness", "income", "house_price", "population")
-# 派生指标列（加载时计算）
-DERIVED_COLS: tuple[str, ...] = ("value_index", "composite_score")
-# 参与分析的全部指标列
+# 派生指标列（加载时计算，参与相关性 / 城市画像 / 分布分析）
+DERIVED_COLS: tuple[str, ...] = (
+    "value_index", "composite_score", "price_index", "purchasing_power",
+)
+# 参与分析的全部指标列（8 项核心指标）
 METRIC_COLS: tuple[str, ...] = NUMERIC_COLS + DERIVED_COLS
+
+# 物价数据集（data/prices.csv，248 城）
+PRICES_FILE = "prices.csv"
+# 物价字段（顺序即展示与导出顺序）：民生必需品 / 大众餐饮 / 外卖
+PRICE_COLS: tuple[str, ...] = (
+    "rice", "flour", "cooking_oil", "pork", "eggs", "vegetables", "fruit",
+    "milk", "daily_goods", "utilities", "rent",
+    "breakfast", "fast_food_meal", "noodle_bowl", "restaurant_per_capita",
+    "delivery_dish_price", "delivery_packaging_fee", "delivery_delivery_fee",
+    "delivery_coupon_rate", "delivery_coupon_amount", "delivery_effective_price",
+)
+# 外卖明细字段（优惠拆解展示用）
+DELIVERY_COLS: tuple[str, ...] = (
+    "delivery_dish_price", "delivery_packaging_fee", "delivery_delivery_fee",
+    "delivery_coupon_rate", "delivery_coupon_amount", "delivery_effective_price",
+)
+
+# ---------------------------------------------------------------------------
+# 物价指数与购买力口径（标准篮子，单人/月）
+# ---------------------------------------------------------------------------
+# 基本食品篮子：品类 → 月消费量（kg / L）
+ESSENTIAL_BASKET: dict[str, float] = {
+    "rice": 5.0, "flour": 2.0, "cooking_oil": 1.5, "pork": 2.0,
+    "eggs": 1.5, "vegetables": 12.0, "fruit": 4.0, "milk": 7.5,
+}
+# 日用品：标准组合 1 份/月；水电燃气按 2.8 人户均分摊
+DAILY_GOODS_QUANTITY = 1.0
+HOUSEHOLD_SIZE = 2.8
+# 大众餐饮篮子：早餐 20 次 + 工作快餐 10 次 + 面馆 4 碗 + 大众餐馆 2 人次
+DINING_BASKET: dict[str, float] = {
+    "breakfast": 20.0, "fast_food_meal": 10.0,
+    "noodle_bowl": 4.0, "restaurant_per_capita": 2.0,
+}
+# 外卖篮子：每月 8 单（按实付均价计）
+DELIVERY_ORDERS_PER_MONTH = 8.0
+# 物价指数分类权重（合计 1.0；不含房租/房价，居住成本在可负担性指数中单独度量）
+PRICE_INDEX_WEIGHTS: dict[str, float] = {
+    "food": 0.46, "daily": 0.14, "dining": 0.28, "delivery": 0.12,
+}
+
+# ---------------------------------------------------------------------------
+# 综合可负担性指数口径（0-100）
+# ---------------------------------------------------------------------------
+# 购房情景：90㎡、首付 30%、30 年等额本息、年利率 3.1%（与 AI 顾问计算保持一致）
+MORTGAGE_AREA = 90.0
+MORTGAGE_DOWN_PAYMENT = 0.30
+MORTGAGE_YEARS = 30
+MORTGAGE_RATE = 0.031
+# 租房情景：60㎡ 普通整租住宅
+RENT_AREA = 60.0
+# HUD 住房可负担标准：住房支出 ≤ 收入 30%
+HUD_HOUSING_BURDEN = 0.30
+# 住房负担 = 购房月供收入比 60% + 租金收入比 40%
+HOUSING_OWN_WEIGHT = 0.60
+HOUSING_RENT_WEIGHT = 0.40
+# 生活成本（不含居住）占收入比的评分区间：≤30% 满分，≥70% 零分
+LIVING_BURDEN_BEST = 0.30
+LIVING_BURDEN_WORST = 0.70
+# 购买力得分：购买力指数达到 150 即满分（全国中位=100）
+PURCHASING_POWER_FULL_SCORE = 150.0
+# 综合可负担指数权重：住房 50% + 生活成本 20% + 购买力 30%
+AFFORDABILITY_WEIGHTS: dict[str, float] = {
+    "housing": 0.50, "living": 0.20, "purchasing_power": 0.30,
+}
+
+# 加载时计算的扩展派生列（物价 / 购买力 / 可负担性拆解）
+DERIVED_PRICE_COLS: tuple[str, ...] = (
+    "food_cost", "daily_cost", "dining_cost", "delivery_cost", "living_cost",
+    "food_price_index", "daily_price_index", "dining_price_index",
+    "delivery_price_index", "real_income",
+    "living_cost_ratio", "mortgage_burden", "rent_burden", "housing_burden",
+    "housing_score", "living_score", "purchasing_power_score",
+)
+# 数据质量报告中做描述统计的列（核心 + 派生 + 物价）
+SUMMARY_COLS: tuple[str, ...] = (
+    NUMERIC_COLS + DERIVED_COLS
+    + ("real_income", "living_cost", "mortgage_burden", "rent_burden",
+       "housing_score", "living_score", "purchasing_power_score")
+    + PRICE_COLS
+)
 
 # 支柱产业（就业）数据集：文件名、长表列与数值列
 # 该文件由 scripts/crawl_industry.py 爬取生成，属可选数据集（缺失时页面自动降级）
@@ -57,6 +139,47 @@ COLUMN_LABELS: dict[str, str] = {
     "population": "常住人口(万)",
     "value_index": "可负担指数",
     "composite_score": "综合宜居分",
+    "price_index": "物价指数",
+    "purchasing_power": "购买力指数",
+    "real_income": "实际购买力收入",
+    "living_cost": "月生活费(元)",
+    "food_cost": "食品篮月支出(元)",
+    "daily_cost": "日用品与水电(元)",
+    "dining_cost": "大众餐饮月支出(元)",
+    "delivery_cost": "外卖月支出(元)",
+    "food_price_index": "食品物价指数",
+    "daily_price_index": "日用品物价指数",
+    "dining_price_index": "餐饮物价指数",
+    "delivery_price_index": "外卖物价指数",
+    "living_cost_ratio": "生活费收入比",
+    "mortgage_burden": "月供收入比",
+    "rent_burden": "租金收入比",
+    "housing_burden": "综合住房负担",
+    "housing_score": "住房可负担分",
+    "living_score": "生活成本可负担分",
+    "purchasing_power_score": "购买力得分",
+    # 物价明细（data/prices.csv）
+    "rice": "大米(元/kg)",
+    "flour": "面粉(元/kg)",
+    "cooking_oil": "食用油(元/L)",
+    "pork": "猪肉(元/kg)",
+    "eggs": "鸡蛋(元/kg)",
+    "vegetables": "蔬菜(元/kg)",
+    "fruit": "水果(元/kg)",
+    "milk": "牛奶(元/L)",
+    "daily_goods": "日用品(元/月)",
+    "utilities": "水电燃气(元/月)",
+    "rent": "房租(元/㎡/月)",
+    "breakfast": "早餐(元/份)",
+    "fast_food_meal": "工作快餐(元/份)",
+    "noodle_bowl": "面馆一碗面(元)",
+    "restaurant_per_capita": "大众餐馆人均(元)",
+    "delivery_dish_price": "外卖菜品原价(元/单)",
+    "delivery_packaging_fee": "外卖包装费(元/单)",
+    "delivery_delivery_fee": "外卖配送费(元/单)",
+    "delivery_coupon_rate": "外卖综合优惠率",
+    "delivery_coupon_amount": "外卖平均优惠(元/单)",
+    "delivery_effective_price": "外卖实付均价(元/单)",
     # 支柱产业（就业）数据集
     "industry": "支柱产业",
     "category": "行业大类",
@@ -74,8 +197,10 @@ METRIC_UNITS: dict[str, str] = {
     "income": "年收入（元）",
     "house_price": "房价（元/㎡）",
     "population": "常住人口（万人）",
-    "value_index": "可负担指数（年收入 ÷ 房价）",
+    "value_index": "综合可负担指数（0-100）",
     "composite_score": "综合宜居评分（0-100）",
+    "price_index": "民生消费物价指数（全国中位=100）",
+    "purchasing_power": "购买力指数（全国中位=100）",
     "share_pct": "就业占比（%）",
     "avg_salary": "平均月薪（元/月）",
     "demand_index": "人才需求景气指数（0-100）",

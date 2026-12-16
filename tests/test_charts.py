@@ -99,6 +99,17 @@ def test_affordability_overview(sample_df):
     _assert_fig(charts.affordability_overview(sample_df, color="steelblue"))
 
 
+def test_grouped_bar_comparison():
+    """物价 / 外卖拆解对比图应正常渲染，且空数据可降级。"""
+    fig = charts.grouped_bar_comparison(
+        ["大米", "猪肉", "房租"], [6.3, 27.8, 82.1], [6.2, 27.2, 19.6],
+        city_label="北京", reference_label="全国中位",
+        title="北京物价对比", xlabel="价格",
+    )
+    _assert_fig(fig)
+    _assert_fig(charts.grouped_bar_comparison([], [], []))
+
+
 def test_distribution_hist(sample_df):
     _assert_fig(
         charts.distribution_hist(sample_df["happiness"], color="steelblue", title="t", xlabel="x")

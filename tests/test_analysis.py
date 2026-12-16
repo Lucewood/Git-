@@ -65,6 +65,8 @@ class TestAggregation:
         assert list(agg["省份"]) == ["甲省", "乙省"]  # 按平均幸福度降序
         jia = agg[agg["省份"] == "甲省"].iloc[0]
         assert jia["平均幸福度"] == pytest.approx(85.0)
+        assert jia["平均物价指数"] == pytest.approx(102.5)
+        assert jia["平均购买力指数"] == pytest.approx(120.0)
         assert jia["城市数量"] == 2
         yi = agg[agg["省份"] == "乙省"].iloc[0]
         assert yi["城市数量"] == 3

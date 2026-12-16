@@ -51,17 +51,19 @@ SIDEBAR_NAV_MODULES: tuple[NavModule, ...] = (
         "sec-overview", "📊", "概览", "筛选范围与核心指标",
     ),
     NavModule(
-        "sec-insight", "📈", "城市洞察", "指标关联与城市画像",
+        "sec-insight", "📈", "城市洞察", "指标关联、物价与城市画像",
         (
             ("sec-association", "📈 核心指标关联分析"),
+            ("sec-prices", "🛒 物价与购买力洞察"),
             ("sec-city", "🔬 城市对比与画像"),
         ),
     ),
     NavModule(
-        "sec-ranking", "🏆", "城市排行", "幸福度、可负担性与异常值",
+        "sec-ranking", "🏆", "城市排行", "幸福度、购买力与可负担性",
         (
             ("sec-happiness", "😊 幸福度排名"),
-            ("sec-affordability", "🏠 住房可负担性"),
+            ("sec-purchasing", "💪 购买力排行"),
+            ("sec-affordability", "🏠 综合可负担性"),
             ("sec-top20", "🏆 TOP 20 明细"),
             ("sec-outliers", "🔍 异常值检测"),
         ),

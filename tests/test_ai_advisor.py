@@ -103,8 +103,14 @@ def test_context_budget_and_facts(real_df):
     assert "住房情景" in context.context_text
     assert "数据边界" in context.context_text  # 优先级含「通勤便利」（数据未覆盖）
     assert context.facts["metrics"]["income"] > 0
+    assert context.facts["metrics"]["price_index"] > 0
+    assert context.facts["metrics"]["purchasing_power"] > 0
+    assert context.facts["prices"]["delivery_effective_price"] > 0
+    assert "物价与购买力" in context.context_text
+    assert "外卖" in context.context_text
     assert context.facts["housing"]["monthly_payment"] > 0
     assert all(item["city"] != "成都" for item in context.facts["alternatives"])
+    assert all("purchasing_power" in item for item in context.facts["alternatives"])
 
 
 def test_context_invalid_city_raises(real_df):

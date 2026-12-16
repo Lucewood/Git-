@@ -18,13 +18,34 @@ import pandas as pd
 import streamlit as st
 
 from .config import (
+    AFFORDABILITY_WEIGHTS,
+    DAILY_GOODS_QUANTITY,
     DATA_DIR,
     DATA_REF_YEAR,
+    DELIVERY_ORDERS_PER_MONTH,
     DERIVED_COLS,
+    DINING_BASKET,
+    ESSENTIAL_BASKET,
+    HOUSEHOLD_SIZE,
+    HUD_HOUSING_BURDEN,
+    HOUSING_OWN_WEIGHT,
+    HOUSING_RENT_WEIGHT,
     INDUSTRY_COLS,
     INDUSTRY_FILE,
     INDUSTRY_NUMERIC_COLS,
+    LIVING_BURDEN_BEST,
+    LIVING_BURDEN_WORST,
+    MORTGAGE_AREA,
+    MORTGAGE_DOWN_PAYMENT,
+    MORTGAGE_RATE,
+    MORTGAGE_YEARS,
     NUMERIC_COLS,
+    PRICE_COLS,
+    PRICE_INDEX_WEIGHTS,
+    PRICES_FILE,
+    PURCHASING_POWER_FULL_SCORE,
+    RENT_AREA,
+    SUMMARY_COLS,
 )
 
 logger = logging.getLogger(__name__)
@@ -37,6 +58,7 @@ REQUIRED_FILES: tuple[str, ...] = (
     "house_price.csv",
     "location.csv",
     "population.csv",
+    PRICES_FILE,
 )
 
 # 可选数据集（缺失时主流程照常运行，对应功能自动降级）
@@ -109,18 +131,174 @@ def _zscore(series: pd.Series) -> pd.Series:
     return (series - series.mean()) / std
 
 
+def _numeric(series: pd.Series) -> pd.Series:
+    """强制数值列（非法值 → NaN），保证派生计算不因字符串抛异常。"""
+    return pd.to_numeric(series, errors="coerce")
+
+
+def _relative_index(cost: pd.Series) -> pd.Series:
+    """以中位数为 100 的类别物价指数；全空 / 非正时返回 NaN。"""
+    values = _numeric(cost)
+    median = values[values > 0].median()
+    if pd.isna(median) or median <= 0:
+        return pd.Series(np.nan, index=cost.index, dtype=float)
+    return values / float(median) * 100.0
+
+
+def _monthly_mortgage(house_price: pd.Series) -> pd.Series:
+    """90㎡、首付 30%、30 年等额本息、年利率 3.1% 的月供（元/月）。
+
+    与 AI 顾问 `estimate_housing` 的购房情景假设保持一致，便于横向对比。
+    """
+    price = _numeric(house_price)
+    total = price * MORTGAGE_AREA
+    loan = total * (1.0 - MORTGAGE_DOWN_PAYMENT)
+    months = max(int(MORTGAGE_YEARS * 12), 1)
+    monthly_rate = MORTGAGE_RATE / 12.0
+    if monthly_rate > 0:
+        factor = (1.0 + monthly_rate) ** months
+        monthly = loan * monthly_rate * factor / (factor - 1.0)
+    else:
+        monthly = loan / months
+    return monthly.where(price > 0, np.nan)
+
+
 def compute_derived(df: pd.DataFrame) -> pd.DataFrame:
-    """计算派生指标：
-    - value_index      住房可负担指数 = 年收入 ÷ 房价（元/㎡）
-    - composite_score  综合宜居评分（0-100）= 幸福度与可负担指数的加权标准化
+    """计算派生指标（物价指数 / 购买力 / 综合可负担性）。
+
+    物价与购买力：
+    - ``food_cost`` / ``daily_cost`` / ``dining_cost`` / ``delivery_cost``：
+      标准生活篮子（单人/月）的食品、日用品与水电、大众餐饮、外卖（实付）支出；
+    - ``living_cost`` = 以上四项之和（不含房租/房价）；
+    - ``price_index``：民生消费物价指数（全国中位=100），按食品 46%、日用品 14%、
+      大众餐饮 28%、外卖实付 12% 加权；
+    - ``real_income`` = 年收入 ÷ (物价指数 / 100)，即按全国中位物价计价的等值收入；
+    - ``purchasing_power``：购买力指数（全国中位=100）= real_income 相对全国中位数的比值。
+
+    综合可负担性指数（``value_index``，0-100）：
+    - 住房负担得分（50%）：购房月供收入比（60%）与 60㎡ 租金收入比（40%）加权，
+      以 HUD「住房支出 ≤ 收入 30%」为满分线，超出后按 2^(-(burden/0.3-1)) 衰减；
+    - 生活成本得分（20%）：标准生活篮子年支出占收入比在 30%-70% 区间线性评分；
+    - 购买力得分（30%）：购买力指数相对全国中位的水平（150 为满分）。
+
+    兼容性：最小输入（仅 happiness / income / house_price）时，物价类派生列退化为
+    中性值，仍可计算住房维度的可负担性，不会因缺列抛异常。
     """
     out = df.copy()
-    out["value_index"] = np.where(
-        out["house_price"].gt(0), out["income"] / out["house_price"], np.nan
+    index = out.index
+
+    income = _numeric(out["income"]) if "income" in out.columns else pd.Series(np.nan, index=index)
+    house = _numeric(out["house_price"]) if "house_price" in out.columns else pd.Series(np.nan, index=index)
+
+    # ---- 1) 物价篮子与分类物价指数 ----
+    has_prices = all(column in out.columns for column in PRICE_COLS)
+    if has_prices:
+        for column in PRICE_COLS:
+            out[column] = _numeric(out[column])
+
+        food_cost = pd.Series(0.0, index=index)
+        for item, quantity in ESSENTIAL_BASKET.items():
+            food_cost = food_cost + out[item] * quantity
+        daily_cost = out["daily_goods"] * DAILY_GOODS_QUANTITY + out["utilities"] / HOUSEHOLD_SIZE
+        dining_cost = pd.Series(0.0, index=index)
+        for item, quantity in DINING_BASKET.items():
+            dining_cost = dining_cost + out[item] * quantity
+        delivery_cost = out["delivery_effective_price"] * DELIVERY_ORDERS_PER_MONTH
+
+        out["food_cost"] = food_cost
+        out["daily_cost"] = daily_cost
+        out["dining_cost"] = dining_cost
+        out["delivery_cost"] = delivery_cost
+        out["living_cost"] = food_cost + daily_cost + dining_cost + delivery_cost
+
+        out["food_price_index"] = _relative_index(food_cost)
+        out["daily_price_index"] = _relative_index(daily_cost)
+        out["dining_price_index"] = _relative_index(dining_cost)
+        out["delivery_price_index"] = _relative_index(delivery_cost)
+
+        price_index = (
+            PRICE_INDEX_WEIGHTS["food"] * out["food_price_index"]
+            + PRICE_INDEX_WEIGHTS["daily"] * out["daily_price_index"]
+            + PRICE_INDEX_WEIGHTS["dining"] * out["dining_price_index"]
+            + PRICE_INDEX_WEIGHTS["delivery"] * out["delivery_price_index"]
+        )
+        median_price = price_index[price_index > 0].median()
+        if pd.notna(median_price) and median_price > 0:
+            price_index = price_index / float(median_price) * 100.0
+        out["price_index"] = price_index
+    else:
+        # 兼容最小输入：无物价数据时物价指数取中性 100
+        out["price_index"] = 100.0
+        for column in (
+            "food_cost", "daily_cost", "dining_cost", "delivery_cost", "living_cost",
+            "food_price_index", "daily_price_index", "dining_price_index",
+            "delivery_price_index",
+        ):
+            out[column] = np.nan
+
+    # ---- 2) 购买力 ----
+    price_index_value = _numeric(out["price_index"]).fillna(100.0)
+    price_index_value = price_index_value.where(price_index_value > 0, 100.0)
+    out["real_income"] = income / (price_index_value / 100.0)
+    median_real = out["real_income"][out["real_income"] > 0].median()
+    if pd.notna(median_real) and median_real > 0:
+        out["purchasing_power"] = 100.0 * out["real_income"] / float(median_real)
+    else:
+        out["purchasing_power"] = np.nan
+
+    # ---- 3) 各维度负担比率 ----
+    positive_income = income.where(income > 0)
+    living_cost = _numeric(out["living_cost"]) if "living_cost" in out.columns else pd.Series(np.nan, index=index)
+    out["living_cost_ratio"] = living_cost * 12.0 / positive_income
+
+    monthly_mortgage = _monthly_mortgage(house)
+    out["mortgage_burden"] = monthly_mortgage * 12.0 / positive_income
+
+    if "rent" in out.columns:
+        rent = _numeric(out["rent"])
+        out["rent_burden"] = rent * RENT_AREA * 12.0 / positive_income
+    else:
+        out["rent_burden"] = np.nan
+
+    mortgage_burden = _numeric(out["mortgage_burden"])
+    rent_burden = _numeric(out["rent_burden"])
+    # 租房数据缺失时只用购房负担；两者都有时按 60% / 40% 组合
+    out["housing_burden"] = (
+        HOUSING_OWN_WEIGHT * mortgage_burden
+        + HOUSING_RENT_WEIGHT * rent_burden.fillna(mortgage_burden)
     )
 
-    z_happy = _zscore(out["happiness"])
-    z_value = _zscore(out["value_index"])
+    # ---- 4) 三个子得分（0-100） ----
+    burden = _numeric(out["housing_burden"])
+    housing_score = 100.0 * np.power(
+        2.0, -np.maximum(0.0, burden / HUD_HOUSING_BURDEN - 1.0)
+    )
+    out["housing_score"] = housing_score.clip(0.0, 100.0)
+
+    cost_ratio = _numeric(out["living_cost_ratio"])
+    living_score = (
+        (LIVING_BURDEN_WORST - cost_ratio)
+        / (LIVING_BURDEN_WORST - LIVING_BURDEN_BEST)
+    )
+    out["living_score"] = (living_score.clip(0.0, 1.0) * 100.0).fillna(50.0)
+
+    pp = _numeric(out["purchasing_power"])
+    out["purchasing_power_score"] = (
+        (pp / PURCHASING_POWER_FULL_SCORE).clip(0.0, 1.0) * 100.0
+    )
+
+    # ---- 5) 综合可负担指数（0-100） ----
+    out["value_index"] = (
+        AFFORDABILITY_WEIGHTS["housing"] * _numeric(out["housing_score"])
+        + AFFORDABILITY_WEIGHTS["living"] * _numeric(out["living_score"])
+        + AFFORDABILITY_WEIGHTS["purchasing_power"] * _numeric(out["purchasing_power_score"])
+    ).where(house > 0, np.nan)
+
+    # ---- 6) 综合宜居评分（幸福度 + 可负担指数） ----
+    z_happy = _zscore(
+        _numeric(out["happiness"]) if "happiness" in out.columns else pd.Series(np.nan, index=index)
+    ).fillna(0.0)
+    z_value = _zscore(_numeric(out["value_index"])).fillna(0.0)
     composite = (
         COMPOSITE_WEIGHTS["happiness"] * z_happy
         + COMPOSITE_WEIGHTS["value_index"] * z_value
@@ -154,7 +332,7 @@ def validate_data(
     if source_counts:
         report["source_city_counts"] = {k: int(v) for k, v in source_counts.items()}
 
-    for col in NUMERIC_COLS + DERIVED_COLS:
+    for col in SUMMARY_COLS:
         if col not in df.columns:
             continue
         s = pd.to_numeric(df[col], errors="coerce").dropna()
@@ -181,16 +359,23 @@ def load_and_merge(data_dir: Path = DATA_DIR) -> tuple[pd.DataFrame, dict[str, A
     # 数值列强制转换，非法值置为 NaN
     for col in NUMERIC_COLS:
         raw[col] = pd.to_numeric(raw[col], errors="coerce")
+    for col in PRICE_COLS:
+        if col in raw.columns:
+            raw[col] = pd.to_numeric(raw[col], errors="coerce")
 
     df = compute_derived(raw)
 
     # 核心指标任一缺失即剔除，保证后续分析质量
-    df = df.dropna(subset=[*NUMERIC_COLS, "value_index"]).reset_index(drop=True)
+    df = df.dropna(
+        subset=[*NUMERIC_COLS, "value_index", "price_index", "purchasing_power"]
+    ).reset_index(drop=True)
 
     quality = validate_data(df, source_counts)
     logger.info(
-        "数据加载完成：%d 个城市，源文件城市数=%s，参考年份=%d",
+        "数据加载完成：%d 个城市，源文件城市数=%s，参考年份=%d，"
+        "物价指数中位数=%.1f，购买力指数中位数=%.1f",
         len(df), source_counts, DATA_REF_YEAR,
+        float(df["price_index"].median()), float(df["purchasing_power"].median()),
     )
     return df, quality
 

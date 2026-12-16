@@ -6,7 +6,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from city_insight.config import DATA_DIR, INDUSTRY_COLS, INDUSTRY_NUMERIC_COLS
+from city_insight.config import (
+    DATA_DIR,
+    INDUSTRY_COLS,
+    INDUSTRY_NUMERIC_COLS,
+    PRICE_COLS,
+)
 from city_insight.data_loader import (
     REQUIRED_FILES,
     compute_derived,
@@ -37,9 +42,35 @@ def test_load_and_merge_real_data(real_df):
 
 
 def test_value_index_formula(real_df):
-    """可负担指数 = 年收入 ÷ 房价。"""
-    expected = real_df["income"] / real_df["house_price"]
+    """综合可负担指数 = 住房 50% + 生活成本 20% + 购买力 30%（0-100）。"""
+    expected = (
+        0.50 * real_df["housing_score"]
+        + 0.20 * real_df["living_score"]
+        + 0.30 * real_df["purchasing_power_score"]
+    )
     assert np.allclose(real_df["value_index"], expected)
+    assert real_df["value_index"].between(0, 100).all()
+
+
+def test_price_data_and_purchasing_power(real_df):
+    """物价字段完整为正；物价指数中位=100；购买力 = 物价折算后的实际收入。"""
+    assert set(PRICE_COLS) <= set(real_df.columns)
+    assert (real_df[list(PRICE_COLS)] > 0).all().all()
+    assert (real_df["delivery_coupon_rate"].between(0.10, 0.50)).all()
+    assert real_df["price_index"].median() == pytest.approx(100.0, rel=1e-6)
+    assert real_df["purchasing_power"].median() == pytest.approx(100.0, rel=1e-6)
+    expected_real = real_df["income"] / (real_df["price_index"] / 100.0)
+    assert np.allclose(real_df["real_income"], expected_real)
+    expected_pp = 100.0 * real_df["real_income"] / real_df["real_income"].median()
+    assert np.allclose(real_df["purchasing_power"], expected_pp)
+    # 外卖实付 = 原价合计 × (1 − 综合优惠率)，允许四舍五入误差
+    list_total = (
+        real_df["delivery_dish_price"]
+        + real_df["delivery_packaging_fee"]
+        + real_df["delivery_delivery_fee"]
+    )
+    expected_effective = list_total * (1.0 - real_df["delivery_coupon_rate"])
+    assert np.allclose(real_df["delivery_effective_price"], expected_effective, atol=0.3)
 
 
 def test_composite_score_in_range(real_df):

@@ -231,7 +231,7 @@ def affordability_overview(
     color: str,
     figsize: tuple[float, float] = (7, 5),
 ) -> plt.Figure:
-    """全量城市可负担指数柱状图（带阈值参考线）。"""
+    """全量城市综合可负担指数（0-100）柱状图（带阈值参考线）。"""
     sorted_df = df.sort_values("value_index", ascending=False).reset_index(drop=True)
     fig, ax = plt.subplots(figsize=figsize)
     ax.bar(
@@ -239,14 +239,15 @@ def affordability_overview(
         color=color, alpha=0.8, width=1.0,
     )
     thresholds = [
-        (10, "高可负担线 (10)", "red"),
-        (5, "中等可负担线 (5)", "orange"),
+        (80, "高可负担线 (80)", "#e74c3c"),
+        (60, "中等可负担线 (60)", "#f59e0b"),
     ]
     for val, label, c in thresholds:
         ax.axhline(y=val, color=c, linestyle="--", alpha=0.7, label=label)
     ax.set_xlabel("城市排名", fontsize=11)
-    ax.set_ylabel("可负担指数", fontsize=11)
-    ax.set_title("全国城市住房可负担性全貌", fontsize=13, fontweight="bold")
+    ax.set_ylabel("综合可负担指数（0-100）", fontsize=11)
+    ax.set_title("全国城市综合可负担性全貌", fontsize=13, fontweight="bold")
+    ax.set_ylim(0, max(100.0, float(sorted_df["value_index"].max()) * 1.05))
     # 城市按可负担指数降序排列 → 右侧全是短柱，右上角是空白区：
     # 图例固定放在这里并加白底，避免默认 "best" 压住柱子 / 参考线。
     ax.legend(
@@ -254,6 +255,58 @@ def affordability_overview(
         framealpha=0.82, edgecolor="none",
     )
     ax.grid(axis="y", alpha=0.3, linestyle="--")
+    return _finalize(fig)
+
+
+def grouped_bar_comparison(
+    labels: list[str],
+    city_values: list[float],
+    reference_values: list[float],
+    *,
+    city_label: str = "本城市",
+    reference_label: str = "全国中位",
+    city_color: str = "#4e79a7",
+    reference_color: str = "#cbd5e1",
+    title: str = "物价对比",
+    xlabel: str = "价格（元）",
+    fmt: str = "{:.1f}",
+    figsize: tuple[float, float] = (6.4, 4.6),
+) -> plt.Figure:
+    """横向分组条形图：城市 vs 全国中位（用于物价 / 外卖拆解对比）。"""
+    if not labels:
+        fig, ax = plt.subplots(figsize=(8, 4))
+        ax.text(0.5, 0.5, "无数据可展示", ha="center", va="center", fontsize=12)
+        ax.axis("off")
+        return _finalize(fig)
+
+    y = np.arange(len(labels))
+    height = 0.38
+    fig, ax = plt.subplots(figsize=figsize)
+    bars_city = ax.barh(
+        y + height / 2, city_values, height=height, color=city_color,
+        edgecolor="white", label=city_label,
+    )
+    bars_ref = ax.barh(
+        y - height / 2, reference_values, height=height, color=reference_color,
+        edgecolor="white", label=reference_label,
+    )
+    ax.set_yticks(y)
+    ax.set_yticklabels(labels)
+    ax.invert_yaxis()
+    ax.set_xlabel(xlabel, fontsize=10)
+    ax.set_title(title, fontsize=12, fontweight="bold")
+    ax.grid(axis="x", alpha=0.3, linestyle="--")
+    all_values = [v for v in list(city_values) + list(reference_values) if np.isfinite(v)]
+    vmax = max(all_values) if all_values else 1.0
+    offset = vmax * 0.015 if vmax > 0 else 0.05
+    _add_bar_labels(ax, bars_city, city_values, fmt=fmt, offset=offset, fontsize=8.5)
+    _add_bar_labels(ax, bars_ref, reference_values, fmt=fmt, offset=offset, fontsize=8.5)
+    _fit_bar_labels(ax, all_values, extra=0.18)
+    _fit_yticks(ax, labels, base=9.5)
+    ax.legend(
+        fontsize=9, loc="lower right", frameon=True, facecolor="white",
+        framealpha=0.82, edgecolor="none",
+    )
     return _finalize(fig)
 
 
@@ -291,12 +344,14 @@ def city_comparison(
     metrics: tuple[str, ...],
     *,
     color: str,
-    figsize: tuple[float, float] = (14, 8),
+    figsize: tuple[float, float] | None = None,
 ) -> plt.Figure:
     """多指标城市对比：每个指标一个子图，横向条形图。"""
     n_metrics = len(metrics)
     cols = 2
     rows = int(np.ceil(n_metrics / cols))
+    if figsize is None:
+        figsize = (14, max(8.0, rows * 2.4))
     fig, axes = plt.subplots(rows, cols, figsize=figsize, squeeze=False)
     data = df[df["city"].isin(cities)].set_index("city")
 

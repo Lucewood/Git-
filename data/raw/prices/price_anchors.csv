@@ -1,0 +1,14 @@
+city,groceries_index,restaurant_index,cost_of_living_index,rent_index,cost_of_living_plus_rent_index,local_purchasing_power_index,rice_cny_kg,milk_cny_l,eggs_12_cny,inexpensive_meal_cny,midrange_meal_for_two_cny,mcdonalds_meal_cny,rent_1br_city_center_cny,source,accessed
+全国,,,,,,,6.97,12.80,13.38,20.00,160.00,,2212.68,Numbeo Cost of Living in China (country aggregate),2026-12-16
+北京,43.6,26.0,39.3,19.4,29.8,117.8,6.83,12.40,12.25,30.00,200.00,35.00,,Numbeo Cost of Living in Beijing,2026-12-16
+上海,48.4,26.5,41.8,24.8,33.7,110.3,6.96,13.94,12.31,30.00,200.00,35.00,,Numbeo Cost of Living in Shanghai,2026-12-16
+深圳,51.2,24.9,42.0,16.2,29.7,139.1,7.66,12.13,11.62,25.00,200.00,35.00,,Numbeo Cost of Living in Shenzhen,2026-12-16
+广州,47.0,23.6,38.2,11.2,25.3,134.6,,,,,,,,"Numbeo Cost of Living in China (city index table, Guangzhou)",2026-12-16
+杭州,46.7,23.8,37.6,11.6,25.1,113.7,7.31,13.09,14.95,25.00,168.00,30.00,,Numbeo Cost of Living in Hangzhou,2026-12-16
+南京,42.8,22.8,33.9,10.1,22.5,169.4,,,,,,,,"Numbeo Cost of Living in China (city index table, Nanjing)",2026-12-16
+武汉,46.5,22.1,33.9,6.4,20.7,131.7,6.69,13.55,13.42,20.00,150.00,48.00,2098.18,Numbeo Cost of Living in Wuhan,2026-12-16
+重庆,47.2,18.8,32.9,7.5,20.7,145.6,,,,,,,,"Numbeo Cost of Living in China (city index table, Chongqing)",2026-12-16
+成都,41.7,20.6,31.3,8.1,20.2,149.4,6.43,13.67,12.10,20.00,150.00,31.00,,Numbeo Cost of Living in Chengdu,2026-12-16
+西安,44.3,17.3,31.1,7.0,19.6,167.4,5.92,12.01,9.38,19.00,120.00,27.75,1961.25,Numbeo Cost of Living in Xi'an,2026-12-16
+济南,40.7,21.3,29.3,5.8,18.1,100.8,,,,,,,,"Numbeo Cost of Living in China (city index table, Jinan)",2026-12-16
+沈阳,,,,,,,7.75,13.65,19.98,20.00,150.00,35.00,1486.00,Numbeo Cost of Living in Shenyang (item prices),2026-12-16

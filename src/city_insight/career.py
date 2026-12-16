@@ -77,6 +77,7 @@ CITY_COLUMNS: tuple[str, ...] = (
     "city", "province", "best_industry", "best_category", "match_score",
     "matched_industries", "avg_salary", "category_mix",
     "happiness", "house_price", "value_index", "composite_score",
+    "price_index", "purchasing_power",
 )
 
 
@@ -304,19 +305,27 @@ def demand_score_series(
 def city_life_score(
     city_rows: pd.DataFrame, *, prefer_low_cost: bool = False
 ) -> pd.Series:
-    """城市生活宜居得分（0-1）：幸福度 / 可负担指数 / 房价压力的百分位合成。
+    """城市生活宜居得分（0-1）：幸福度 / 可负担指数 / 购买力 / 房价压力百分位合成。
+
+    引入「购买力指数」（收入经当地物价水平折算后的实际购买力）替代单纯看名义
+    收入：同样的可负担指数下，物价更低 / 购买力更强的城市得分更高。
 
     Args:
         city_rows: 候选集（城市 × 产业明细）DataFrame，需含城市指标列。
-        prefer_low_cost: 为 True 时提高可负担指数与低房价的权重。
+        prefer_low_cost: 为 True 时提高可负担指数、购买力与低房价的权重。
     """
     happiness = _percentile(_column_or_nan(city_rows, "happiness"))
     value = _percentile(_column_or_nan(city_rows, "value_index"))
+    purchasing = _percentile(_column_or_nan(city_rows, "purchasing_power"))
     price_pressure = 1.0 - _percentile(_column_or_nan(city_rows, "house_price"))
     if prefer_low_cost:
-        score = 0.25 * happiness + 0.45 * value + 0.30 * price_pressure
+        score = (
+            0.20 * happiness + 0.35 * value + 0.25 * purchasing + 0.20 * price_pressure
+        )
     else:
-        score = 0.40 * happiness + 0.40 * value + 0.20 * price_pressure
+        score = (
+            0.35 * happiness + 0.35 * value + 0.15 * purchasing + 0.15 * price_pressure
+        )
     return score.clip(0.0, 1.0).astype(float)
 
 
@@ -327,6 +336,7 @@ def city_life_score(
 CITY_METRIC_COLS: tuple[str, ...] = (
     "province", "happiness", "income", "house_price",
     "population", "value_index", "composite_score",
+    "price_index", "purchasing_power",
 )
 
 
@@ -740,7 +750,8 @@ def build_summary(
             f"<strong>🏙️ 综合最优城市：</strong>{best_city['city']}"
             f"（{best_city.get('province', '-')}），代表产业 {best_city['best_industry']}，"
             f"匹配度 {_fmt_metric(best_city['match_score'])} 分，"
-            f"可负担指数 {_fmt_metric(best_city.get('value_index'), '{:.2f}')}、"
+            f"可负担指数 {_fmt_metric(best_city.get('value_index'), '{:.1f}')}、"
+            f"购买力指数 {_fmt_metric(best_city.get('purchasing_power'), '{:.0f}')}、"
             f"幸福度 {_fmt_metric(best_city.get('happiness'))}。<br>"
         )
     gaps = parse_skills(top.get("missing_skills"))
